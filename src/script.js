@@ -1,0 +1,1805 @@
+// 프리셋 토글 비교/수정 스크립트 (Tavern Helper 스크립트용)
+// 마법봉 → [프리셋 비교]
+//  1) 목록 화면: 프리셋의 토글 목록 (켜기/끄기 스위치, 검색, 전체/켜진 것/수정 중 필터, 새로고침)
+//     - 맨 위 [자유 비교]: 프리셋과 상관없이 글/코드를 붙여넣거나 파일(json, md, css, txt 등)을 열어 비교/병합 후 다운로드
+//  2) 토글 터치 → 내용 화면
+//     - 토글 내용은 직접 수정 가능, [저장]하면 실제 프리셋에 적용 (저장 전 확인, 다른 곳에서 바뀌었으면 경고)
+//     - ↶ / ↷ : 편집 되돌리기 / 다시 실행,  🕘 : 저장 이력 (저장할 때 덮어쓰기 전 내용 보관)
+//     - [비교]: 입력한 내용과 다른 부분 표시, 바뀐 곳마다 [적용] / [수정](고쳐서 적용) / [건너뛰기], [모두 적용], ◀ ▶ 로 이동
+//       색칠된 부분을 누르면 반대쪽 위치 표시, 바뀌지 않은 긴 부분은 접어서 표시
+//       문장 단위 / 줄 단위(코드) 전환, 공백 무시 옵션, 바뀐 문장(줄)만 추출
+//  단축키: Ctrl+S 저장, Esc 뒤로/닫기, 편집칸에서 Ctrl+Z / Ctrl+Y, 줄 단위 모드에서 Tab 들여쓰기
+
+(() => {
+  const P = window.parent;
+  const D = P.document;
+  const ID = 'pdiff';
+
+  // 중복 실행 방지 (이전 인스턴스 정리)
+  try { P.__pdiffCleanup?.(); } catch (e) { /* 무시 */ }
+  D.getElementById(`${ID}-fab`)?.remove();
+  D.getElementById(`${ID}-panel`)?.remove();
+  D.getElementById(`${ID}-style`)?.remove();
+
+  /* ---------- 스타일 ---------- */
+  const style = D.createElement('style');
+  style.id = `${ID}-style`;
+  style.textContent = `
+  #${ID}-panel{position:fixed!important;top:2vh!important;left:2vw!important;right:2vw!important;bottom:auto!important;
+    width:auto!important;height:90vh!important;height:90dvh!important;max-height:none!important;
+    transform:none!important;font-size:13px;line-height:1.4;z-index:99999;display:none;flex-direction:column;gap:8px;
+    padding:12px;border-radius:12px;border:1px solid var(--SmartThemeBorderColor,#666);
+    background:var(--SmartThemeBlurTintColor,#1e1e1e);color:var(--SmartThemeBodyColor,#eee);
+    box-shadow:0 8px 30px rgba(0,0,0,.5);overflow:hidden;max-width:900px;margin:0 auto}
+  #${ID}-panel.open{display:flex}
+  #${ID}-panel *{box-sizing:border-box}
+  .${ID}-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .${ID}-btn{font-size:13px!important;height:auto!important;line-height:1.3!important;margin:0!important;
+    width:auto!important;padding:6px 12px;cursor:pointer}
+  .${ID}-btn{-webkit-tap-highlight-color:transparent;transition:none!important}
+  .${ID}-btn:hover,.${ID}-btn:active,.${ID}-btn:focus{background-color:var(--pd-btnbg,rgba(128,128,128,.12))!important;filter:none}
+  .${ID}-btn.on,.${ID}-btn.on:hover,.${ID}-btn.on:active,.${ID}-btn.on:focus{filter:brightness(.88);outline:1px solid var(--SmartThemeQuoteColor,#4caf50)}
+  .${ID}-btn.sm{padding:3px 9px!important;font-size:12px!important}
+  .${ID}-btn[disabled]{opacity:.35;cursor:default}
+  .${ID}-spacer{flex:1}
+  #${ID}-sel{flex:1 1 0;min-width:0;padding:6px;font-size:13px!important;height:auto!important;margin:0!important;
+    border-radius:6px}
+
+  /* 화면 전환 */
+  #${ID}-listview,#${ID}-detail{flex:1;min-height:0;display:none;flex-direction:column;gap:8px}
+  #${ID}-panel[data-view="list"] #${ID}-listview{display:flex}
+  #${ID}-panel[data-view="detail"] #${ID}-detail{display:flex}
+  #${ID}-panel:not(.scratch) .${ID}-sonly{display:none!important}
+  #${ID}-panel.scratch .${ID}-tonly{display:none!important}
+
+  /* 목록 */
+  #${ID}-list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+  .${ID}-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:var(--pd-r,8px);cursor:pointer;
+    border:1px solid var(--pd-bd,var(--SmartThemeBorderColor,#666));background:var(--pd-bg,rgba(128,128,128,.07))}
+  .${ID}-item:active{filter:brightness(.92)}
+  .${ID}-item.marker{opacity:.55;cursor:default}
+  .${ID}-item.scr{border-style:dashed}
+  .${ID}-name{flex:1;min-width:0;word-break:break-word;font-size:14px}
+  .${ID}-draft{font-size:11px;opacity:.65}
+  .${ID}-badge{font-size:11px;opacity:.7;padding:1px 6px;border-radius:6px;border:1px solid rgba(128,128,128,.4);flex:0 0 auto}
+  .${ID}-lhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:3px}
+  .${ID}-lhead .${ID}-label{margin-bottom:0}
+  .${ID}-cnt{opacity:.8}
+  #${ID}-search{width:100%;font-size:13px!important;height:auto!important;margin:0!important;padding:6px}
+  #${ID}-modal{position:absolute;inset:0;z-index:5;display:none;align-items:center;justify-content:center;
+    padding:10px;background:rgba(0,0,0,.35)}
+  #${ID}-modal.open{display:flex}
+  #${ID}-mcard{width:100%;max-height:100%;display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;
+    border:1px solid var(--SmartThemeBorderColor,#666);background:var(--SmartThemeBlurTintColor,#1e1e1e);
+    box-shadow:0 8px 30px rgba(0,0,0,.4)}
+  #${ID}-mtitle{font-weight:bold;font-size:14px;word-break:break-word}
+  #${ID}-mbody{flex:1;min-height:0;overflow-y:auto}
+  #${ID}-mfoot{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+  .${ID}-mlist{display:flex;flex-direction:column;gap:6px}
+  .${ID}-sw{flex:0 0 auto;font-size:22px;opacity:.4;padding:6px 2px 6px 10px}
+  .${ID}-item.en .${ID}-sw{opacity:1;color:var(--SmartThemeQuoteColor,#4caf50)}
+
+  /* 상세 */
+  #${ID}-dbody{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+  .${ID}-wrap{position:relative}
+  .${ID}-copy,.${ID}-paste,.${ID}-clear{position:absolute!important;top:6px;right:6px;z-index:2;padding:3px 9px!important;font-size:12px!important}
+  .${ID}-paste{right:48px!important}
+  .${ID}-clear{right:90px!important}
+  .${ID}-box{white-space:pre-wrap;word-break:break-word;padding:8px 48px 8px 8px;border-radius:8px;font-size:13px;
+    line-height:1.6;background:var(--pd-bg,rgba(128,128,128,.07));border:1px solid var(--pd-bd,var(--SmartThemeBorderColor,#666));min-height:70px}
+  #${ID}-input,#${ID}-orig{width:100%;resize:vertical;padding:8px 48px 8px 8px;border-radius:8px;font-size:13px;line-height:1.6}
+  #${ID}-input{min-height:120px;padding-right:136px}
+  #${ID}-orig{min-height:220px}
+  #${ID}-panel.scratch #${ID}-orig{padding-right:136px}
+  #${ID}-panel.mono #${ID}-orig,#${ID}-panel.mono #${ID}-input,#${ID}-panel.mono #${ID}-result,#${ID}-panel.mono #${ID}-exbox,
+  #${ID}-panel.mono #${ID}-mbody .${ID}-box{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4;font-size:12px}
+  .${ID}-label{font-size:11px;opacity:.7;margin-bottom:3px}
+  #${ID}-title,#${ID}-ititle{font-size:14px;font-weight:bold;word-break:break-word}
+  #${ID}-ititle{display:none;margin-bottom:0}
+  #${ID}-ititle.open{display:block}
+  .${ID}-row.nowrap{flex-wrap:nowrap}
+  .${ID}-lhead.top{align-items:flex-start}
+  .${ID}-lhead.top{margin-bottom:2px}
+  .${ID}-lhead.top>div:first-child{flex:1 1 auto;min-width:0}
+  .${ID}-rcol{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:0 0 auto}
+  .${ID}-nav{display:flex;gap:4px;align-items:center;flex:0 0 auto}
+  #${ID}-navcnt{font-size:12px;opacity:.8;min-width:38px;text-align:center}
+  mark.${ID}-del{background:rgba(255,99,99,.2);color:inherit;border-radius:2px;text-decoration:line-through}
+  mark.${ID}-rm{background:rgba(255,99,99,.38);color:inherit;border-radius:2px}
+  mark.${ID}-grn{background:rgba(76,175,80,.28);color:inherit;border-radius:2px}
+  mark.${ID}-mov{background:rgba(80,140,255,.2);color:inherit;border-radius:2px;border-bottom:1px dashed rgba(80,140,255,.85)}
+  mark[data-g]{cursor:pointer}
+  mark.${ID}-rm.act{background:rgba(255,99,99,.6);outline:2px solid rgba(230,70,70,.95)}
+  mark.${ID}-grn.act{background:rgba(76,175,80,.5);outline:2px solid rgba(56,150,60,.95)}
+  mark.${ID}-mov.act{background:rgba(80,140,255,.45);outline:2px solid rgba(60,120,240,.95);border-bottom-color:transparent}
+  .${ID}-ins{display:none}
+  .${ID}-ins.act{display:inline}
+  .${ID}-ins.act::before,mark.act[data-l]::after{content:attr(data-l);display:inline-block;margin:0 3px;padding:0 6px;border-radius:9px;
+    font-size:10px;line-height:16px;font-weight:bold;color:#fff;white-space:nowrap;vertical-align:2px;text-decoration:none}
+  .${ID}-ins.add::before{background:#3d9a40}
+  .${ID}-ins.del::before{background:#d9534f}
+  mark.act[data-l]::after{background:#3c78f0}
+  .${ID}-plain{white-space:pre-wrap;margin:2px 0}
+  .${ID}-ph{opacity:.6;font-style:italic}
+  .${ID}-hunk{position:relative;border-radius:10px;margin:2px 0}
+  .${ID}-hunk.cur{outline:2px solid rgba(255,180,0,.75);outline-offset:2px}
+  .${ID}-hbtns{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;margin:-4px 0 10px}
+  .${ID}-hbtns .${ID}-btn{padding:2px 8px!important;font-size:11px!important;min-height:0!important;text-align:center}
+  .${ID}-hunk.editing .${ID}-hbtns{display:none}
+  .${ID}-hedit{margin:4px 0 10px;display:flex;flex-direction:column;gap:6px}
+  .${ID}-hedit textarea{width:100%;min-height:90px;resize:vertical;padding:8px;border-radius:8px;font-size:13px;line-height:1.6}
+  .${ID}-hedit .${ID}-row{justify-content:flex-end}
+  .${ID}-skipline{padding:5px 10px;border-radius:8px;border:1px dashed rgba(128,128,128,.45);font-size:12px;opacity:.65;cursor:pointer;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .${ID}-fold{margin:2px 0}
+  .${ID}-foldbar{display:block;text-align:center;font-size:12px;opacity:.6;padding:3px;border-radius:6px;cursor:pointer;
+    background:rgba(128,128,128,.1)}
+  .${ID}-foldtxt{display:none}
+  .${ID}-fold.open .${ID}-foldbar{display:none}
+  .${ID}-fold.open .${ID}-foldtxt{display:block}
+  .${ID}-old{white-space:pre-wrap;margin:4px 0 2px;padding:4px 8px;border-radius:8px;background:rgba(255,99,99,.13)}
+  .${ID}-newbox{white-space:pre-wrap;margin:4px 0 10px;padding:8px 10px;border-radius:12px;background:transparent;
+    border:1px solid rgba(128,128,128,.3);box-shadow:0 2px 8px rgba(0,0,0,.07)}
+  #${ID}-cmp{display:none;flex-direction:column;gap:10px}
+  #${ID}-cmp.open{display:flex}
+  #${ID}-exwrap{display:none}
+  #${ID}-exwrap.open{display:block}
+  .${ID}-exh{font-weight:bold;font-size:12px;margin:6px 0 2px;opacity:.85}
+  .${ID}-exh:first-child{margin-top:0}
+  .${ID}-exs{padding:3px 0;white-space:pre-wrap}
+  `;
+  D.head.appendChild(style);
+
+  /* ---------- 저장소 유틸 ---------- */
+  let warnedStore = false;
+  function lsSet(k, v) {
+    try { P.localStorage.setItem(k, v); return true; } catch (e) { return false; }
+  }
+  function warnStore() {
+    if (warnedStore) return;
+    warnedStore = true;
+    toast('warning', '브라우저 저장공간이 부족해서 수정 중인 내용을 보관하지 못했어요. 저장하거나 복사해 두세요');
+  }
+
+  // 큰 데이터(작업 내용, 저장 이력)는 IndexedDB에 보관 (localStorage는 5MB 정도라 큰 파일이면 금방 참)
+  // 시작할 때는 작은 목록(meta)만 읽고, 실제 내용은 토글을 열 때 그 토글 것만 읽음
+  // IndexedDB를 못 쓰는 환경이면 localStorage로
+  const WS_PFX = 'pdiff:ws:', VER_PFX = 'pdiff:ver:', META_K = '__meta';
+  const big = {};  // 읽어온 내용
+  let meta = {};   // key → {n: 대략 크기(바이트), t: 마지막 저장 시각, d: 수정 중 여부}
+  let useIdb = true;
+  let idbP = null;
+  function idbOpen() {
+    if (!idbP) {
+      idbP = new Promise((res, rej) => {
+        const r = P.indexedDB.open('pdiff', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      });
+    }
+    return idbP;
+  }
+  async function idbRun(mode, fn) {
+    const db = await idbOpen();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('kv', mode);
+      const req = fn(tx.objectStore('kv'));
+      tx.oncomplete = () => res(req && req.result);
+      tx.onerror = () => rej(tx.error);
+      tx.onabort = () => rej(tx.error);
+    });
+  }
+  const sizeOf = (v) => (typeof v === 'string' ? v.length * 2
+    : Array.isArray(v) ? v.reduce((a, x) => a + sizeOf(x), 0)
+    : v && typeof v === 'object' ? Object.values(v).reduce((a, x) => a + sizeOf(x), 0) : 8);
+  function metaOf(k, v, t = Date.now()) {
+    let d = false;
+    if (k.startsWith(WS_PFX) && v) d = k === `${WS_PFX}__scratch` ? !!(v.draft || v.input) : v.draft !== v.base;
+    return { n: sizeOf(v), t, d };
+  }
+  let metaTimer = null;
+  function metaSave() {
+    clearTimeout(metaTimer);
+    metaTimer = setTimeout(() => {
+      if (useIdb) idbRun('readwrite', (s) => s.put(meta, META_K)).catch(() => { /* 무시 */ });
+    }, 300);
+  }
+  const isOurLsKey = (k) => k && (k.startsWith(WS_PFX) || k.startsWith(VER_PFX));
+  const bigLoaded = (async () => {
+    try {
+      const m = await idbRun('readonly', (s) => s.get(META_K));
+      if (m) meta = m;
+      else {
+        // 처음 한 번만: 이미 보관된 데이터로 목록 만들기
+        await idbRun('readonly', (s) => {
+          const r = s.openCursor();
+          r.onsuccess = () => {
+            const c = r.result;
+            if (!c) return;
+            if (c.key !== META_K) {
+              const v = c.value;
+              const t = Array.isArray(v) && v.length ? v[v.length - 1].t : Date.now();
+              meta[c.key] = metaOf(c.key, v, t);
+            }
+            c.continue();
+          };
+          return null;
+        });
+        await idbRun('readwrite', (s) => s.put(meta, META_K));
+      }
+      // 예전 버전이 localStorage에 남긴 것은 옮기고 지워서 자리 비우기
+      const old = [];
+      for (let i = 0; i < P.localStorage.length; i++) { const k = P.localStorage.key(i); if (isOurLsKey(k)) old.push(k); }
+      for (const k of old) {
+        try {
+          if (!(k in meta)) {
+            const v = JSON.parse(P.localStorage.getItem(k));
+            await idbRun('readwrite', (s) => s.put(v, k));
+            meta[k] = metaOf(k, v);
+            metaSave();
+          }
+          P.localStorage.removeItem(k);
+        } catch (e) { /* 이 항목은 그대로 둠 */ }
+      }
+    } catch (e) {
+      useIdb = false;
+      console.warn('[pdiff] IndexedDB를 쓸 수 없어서 localStorage를 사용해요', e);
+      meta = {};
+      for (let i = 0; i < P.localStorage.length; i++) {
+        const k = P.localStorage.key(i);
+        if (!isOurLsKey(k)) continue;
+        try { const v = JSON.parse(P.localStorage.getItem(k)); big[k] = v; meta[k] = metaOf(k, v); } catch (_) { /* 무시 */ }
+      }
+    }
+  })();
+  // 필요할 때 그 항목만 읽어오기
+  async function bigLoad(k) {
+    await bigLoaded;
+    if (k in big) return big[k];
+    if (useIdb && k in meta) {
+      try { big[k] = (await idbRun('readonly', (s) => s.get(k))) ?? null; } catch (e) { big[k] = null; }
+      return big[k];
+    }
+    return null;
+  }
+  // 이미 읽어온 것만 (bigLoad 후에 사용)
+  const bigGet = (k) => big[k] ?? null;
+  // 저장 요청이 받아들여졌으면 true. small: localStorage가 가득 찼을 때 대신 시도할 작은 버전
+  function bigSet(k, v, small) {
+    big[k] = v;
+    meta[k] = metaOf(k, v);
+    if (useIdb) {
+      idbRun('readwrite', (s) => s.put(v, k)).catch((e) => { console.error('[pdiff] 저장 실패', e); warnStore(); });
+      metaSave();
+      return true;
+    }
+    if (lsSet(k, JSON.stringify(v))) return true;
+    if (small !== undefined && lsSet(k, JSON.stringify(small))) { big[k] = small; meta[k] = metaOf(k, small); return true; }
+    return false;
+  }
+  function bigDel(k) {
+    delete big[k];
+    delete meta[k];
+    if (useIdb) {
+      idbRun('readwrite', (s) => s.delete(k)).catch(() => { /* 무시 */ });
+      metaSave();
+    } else try { P.localStorage.removeItem(k); } catch (e) { /* 무시 */ }
+  }
+
+
+  // 화면 옵션 (비교 단위, 공백 무시, 목록 필터)
+  const OPT_K = 'pdiff:opt';
+  const opt = Object.assign({ unit: 'sent', ignoreWs: false, filter: 'all', fold: true },
+    (() => { try { return JSON.parse(P.localStorage.getItem(OPT_K)) || {}; } catch (e) { return {}; } })());
+  const saveOpt = () => lsSet(OPT_K, JSON.stringify(opt));
+
+  /* ---------- 마법봉 메뉴 항목 ---------- */
+  const fab = D.createElement('div');
+  fab.id = `${ID}-fab`;
+  fab.className = 'list-group-item flex-container flexGap5 interactable';
+  fab.tabIndex = 0;
+  fab.innerHTML = '<div class="fa-solid fa-code-compare extensionsMenuExtensionButton"></div><span>프리셋 비교</span>';
+  const mount = () => {
+    const m = D.getElementById('extensionsMenu');
+    if (m) { m.appendChild(fab); return true; }
+    return false;
+  };
+  let mountIv = null;
+  if (!mount()) {
+    let tries = 0;
+    mountIv = setInterval(() => { if (mount() || ++tries > 20) { clearInterval(mountIv); mountIv = null; } }, 500);
+  }
+
+  /* ---------- 패널 ---------- */
+  const copyBtn = (key) =>
+    `<button class="${ID}-copy ${ID}-btn menu_button" data-copy="${key}" title="복사"><i class="fa-regular fa-copy"></i></button>`;
+
+  const panel = D.createElement('div');
+  panel.id = `${ID}-panel`;
+  panel.dataset.view = 'list';
+  panel.innerHTML = `
+    <div id="${ID}-listview">
+      <div class="${ID}-row nowrap">
+        <select id="${ID}-sel" class="text_pole"></select>
+        <button class="${ID}-btn menu_button" id="${ID}-refresh" title="새로고침"><i class="fa-solid fa-arrows-rotate"></i></button>
+        <button class="${ID}-btn menu_button" id="${ID}-clean" title="보관 데이터 정리"><i class="fa-solid fa-broom"></i></button>
+        <button class="${ID}-btn menu_button" id="${ID}-close1">✕</button>
+      </div>
+      <input id="${ID}-search" class="text_pole" type="search" placeholder="토글 이름/내용 검색">
+      <div class="${ID}-row">
+        <button class="${ID}-btn menu_button sm" data-filter="all">전체</button>
+        <button class="${ID}-btn menu_button sm" data-filter="on">켜진 것</button>
+        <button class="${ID}-btn menu_button sm" data-filter="draft">수정 중</button>
+      </div>
+      <div id="${ID}-list"></div>
+    </div>
+    <div id="${ID}-detail">
+      <div class="${ID}-row nowrap">
+        <button class="${ID}-btn menu_button" id="${ID}-back">← 뒤로</button>
+        <button class="${ID}-btn menu_button" id="${ID}-undo" title="되돌리기 (Ctrl+Z)"><i class="fa-solid fa-rotate-left"></i></button>
+        <button class="${ID}-btn menu_button" id="${ID}-redo" title="다시 실행 (Ctrl+Y)"><i class="fa-solid fa-rotate-right"></i></button>
+        <button class="${ID}-btn menu_button ${ID}-tonly" id="${ID}-hist" title="저장 이력"><i class="fa-solid fa-clock-rotate-left"></i></button>
+        <span class="${ID}-spacer"></span>
+        <button class="${ID}-btn menu_button" id="${ID}-close2">✕</button>
+      </div>
+      <div class="${ID}-row">
+        <button class="${ID}-btn menu_button" id="${ID}-compare">비교</button>
+        <button class="${ID}-btn menu_button ${ID}-tonly" id="${ID}-save" title="저장 (Ctrl+S)">저장</button>
+        <button class="${ID}-btn menu_button ${ID}-sonly" id="${ID}-ofile" title="파일을 열어서 위 칸에 불러오기"><i class="fa-solid fa-folder-open"></i> 파일 열기</button>
+        <button class="${ID}-btn menu_button" id="${ID}-dl" title="위 칸 내용을 파일로 내려받기"><i class="fa-solid fa-download"></i> 다운로드</button>
+      </div>
+      <div id="${ID}-dbody">
+        <div id="${ID}-title"></div>
+        <div>
+          <div class="${ID}-lhead"><div class="${ID}-label" id="${ID}-olabel"></div><div class="${ID}-label ${ID}-cnt" id="${ID}-ocnt" style="flex:0 0 auto;text-align:right"></div></div>
+          <div class="${ID}-wrap">
+            <textarea id="${ID}-orig" class="text_pole" spellcheck="false"></textarea>
+            <button class="${ID}-clear ${ID}-btn menu_button ${ID}-sonly" id="${ID}-oclear" title="비우기"><i class="fa-regular fa-trash-can"></i></button>
+            <button class="${ID}-paste ${ID}-btn menu_button ${ID}-sonly" id="${ID}-opaste" title="붙여넣기"><i class="fa-regular fa-paste"></i></button>
+            ${copyBtn('orig')}
+          </div>
+        </div>
+        <div id="${ID}-cmp">
+          <div>
+            <div class="${ID}-lhead top">
+              <div>
+                <div id="${ID}-ititle"></div>
+                <div class="${ID}-label" style="margin:0">비교할 내용 입력</div>
+                <div class="${ID}-label" id="${ID}-isrc" style="margin:0"></div>
+              </div>
+              <div class="${ID}-rcol">
+                <div class="${ID}-row" style="justify-content:flex-end;gap:4px">
+                  <button class="${ID}-btn menu_button sm" id="${ID}-ifile" title="파일을 열어서 비교 칸에 불러오기"><i class="fa-solid fa-folder-open"></i> 파일</button>
+                  <button class="${ID}-btn menu_button sm" id="${ID}-pick">다른 토글에서 불러오기</button>
+                </div>
+                <div class="${ID}-label ${ID}-cnt" id="${ID}-icnt" style="margin:0;text-align:right"></div>
+              </div>
+            </div>
+            <div class="${ID}-wrap">
+              <textarea id="${ID}-input" class="text_pole" spellcheck="false" placeholder="여기에 비교할 내용을 적으세요"></textarea>
+              <button class="${ID}-clear ${ID}-btn menu_button" id="${ID}-clear" title="비우기"><i class="fa-regular fa-trash-can"></i></button>
+              <button class="${ID}-paste ${ID}-btn menu_button" id="${ID}-paste" title="붙여넣기"><i class="fa-regular fa-paste"></i></button>
+              ${copyBtn('input')}
+            </div>
+          </div>
+          <div class="${ID}-row">
+            <button class="${ID}-btn menu_button sm" data-unit="sent">문장 단위</button>
+            <button class="${ID}-btn menu_button sm" data-unit="line">줄 단위 (코드)</button>
+            <button class="${ID}-btn menu_button sm" id="${ID}-ws">공백 무시</button>
+            <button class="${ID}-btn menu_button sm" id="${ID}-foldopt" title="바뀌지 않은 긴 부분을 접어서 보여줘요">같은 부분 접기</button>
+          </div>
+          <div>
+            <div class="${ID}-lhead top">
+              <div class="${ID}-label">차이 표시 · 붉은색 = 지금 내용에서 바뀌는 부분, 초록 = 비교 내용, 파랑 = 위치만 옮겨진 부분<br>색칠된 부분을 누르면 반대쪽 어디에 해당하는지 표시돼요 · [적용]을 누르면 그 부분만 편집칸에 반영돼요</div>
+              <div class="${ID}-nav">
+                <button class="${ID}-btn menu_button sm" id="${ID}-prev" title="이전 변경">◀</button>
+                <span id="${ID}-navcnt"></span>
+                <button class="${ID}-btn menu_button sm" id="${ID}-next" title="다음 변경">▶</button>
+                <button class="${ID}-btn menu_button sm" id="${ID}-applyall">모두 적용</button>
+              </div>
+            </div>
+            <div class="${ID}-wrap">
+              <div class="${ID}-box" id="${ID}-result"></div>
+              ${copyBtn('result')}
+            </div>
+          </div>
+          <div class="${ID}-row">
+            <button class="${ID}-btn menu_button" id="${ID}-extract">바뀐 문장만 추출</button>
+          </div>
+          <div id="${ID}-exwrap">
+            <div class="${ID}-label" id="${ID}-exlabel">바뀐 문장만 추출</div>
+            <div class="${ID}-wrap">
+              <div class="${ID}-box" id="${ID}-exbox"></div>
+              ${copyBtn('extract')}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  D.body.appendChild(panel);
+
+  const $ = (s) => D.getElementById(`${ID}-${s}`);
+
+  // 패널 안 팝업(확인/이력/토글 선택)
+  const modal = D.createElement('div');
+  modal.id = `${ID}-modal`;
+  modal.innerHTML = `<div id="${ID}-mcard"><div id="${ID}-mtitle"></div><div id="${ID}-mbody"></div><div id="${ID}-mfoot"></div></div>`;
+  panel.appendChild(modal);
+
+  /* ---------- 유틸 ---------- */
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function toast(type, msg) {
+    try { (P.toastr || window.toastr)[type](msg); } catch (e) { console.log('[pdiff]', msg); }
+  }
+  const unitWord = () => (opt.unit === 'line' ? '줄' : '문장');
+
+  // 양쪽에 딱 한 번씩만 나오는 토큰끼리 짝지어(순서가 맞는 것만) 기준점으로 삼기 (patience 방식)
+  function uniqueAnchors(X, Y) {
+    const ua = new Map(), ub = new Map();
+    X.forEach((x, i) => ua.set(x, ua.has(x) ? -1 : i));
+    Y.forEach((y, j) => ub.set(y, ub.has(y) ? -1 : j));
+    const pairs = [];
+    X.forEach((x, i) => {
+      if (ua.get(x) !== i) return;
+      const j = ub.get(x);
+      if (j !== undefined && j >= 0) pairs.push([i, j]);
+    });
+    // j가 증가하는 가장 긴 순서 (LIS)
+    const tails = [], prev = new Array(pairs.length);
+    pairs.forEach((p, k) => {
+      let lo = 0, hi = tails.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (pairs[tails[mid]][1] < p[1]) lo = mid + 1; else hi = mid; }
+      prev[k] = lo > 0 ? tails[lo - 1] : -1;
+      tails[lo] = k;
+    });
+    const res = [];
+    for (let k = tails.length ? tails[tails.length - 1] : -1; k >= 0; k = prev[k]) res.push(pairs[k]);
+    return res.reverse();
+  }
+
+  // diff. 입력: 토큰 배열. 반환: [{t:'eq'|'add'|'del', v:[토큰...]}]
+  // 앞뒤 공통 부분을 잘라내고 LCS. 남은 부분이 너무 크면(limit) 기준점으로 잘게 나눠서 다시 (큰 파일 대응)
+  function diffRaw(a, b, limit = 16_000_000) {
+    const out = [];
+    const push = (t, v) => {
+      const last = out[out.length - 1];
+      if (last && last.t === t) last.v.push(v); else out.push({ t, v: [v] });
+    };
+    const rec = (A0, B0) => {
+      let s = 0;
+      while (s < A0.length && s < B0.length && A0[s] === B0[s]) s++;
+      let ea = A0.length, eb = B0.length;
+      while (ea > s && eb > s && A0[ea - 1] === B0[eb - 1]) { ea--; eb--; }
+      for (let k = 0; k < s; k++) push('eq', A0[k]);
+      const A = A0.slice(s, ea), B = B0.slice(s, eb);
+      const n = A.length, m = B.length;
+      if (n && m && n * m <= limit) {
+        const w = m + 1;
+        const L = new Uint16Array((n + 1) * w);
+        for (let i = n - 1; i >= 0; i--)
+          for (let j = m - 1; j >= 0; j--)
+            L[i * w + j] = A[i] === B[j] ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1]);
+        let i = 0, j = 0;
+        while (i < n && j < m) {
+          if (A[i] === B[j]) { push('eq', A[i]); i++; j++; }
+          else if (L[(i + 1) * w + j] >= L[i * w + j + 1]) { push('del', A[i]); i++; }
+          else { push('add', B[j]); j++; }
+        }
+        while (i < n) push('del', A[i++]);
+        while (j < m) push('add', B[j++]);
+      } else {
+        const anchors = n && m ? uniqueAnchors(A, B) : [];
+        if (!anchors.length) {
+          A.forEach((x) => push('del', x));
+          B.forEach((x) => push('add', x));
+        } else {
+          let pi = 0, pj = 0;
+          for (const [i, j] of anchors) {
+            rec(A.slice(pi, i), B.slice(pj, j));
+            push('eq', A[i]);
+            pi = i + 1;
+            pj = j + 1;
+          }
+          rec(A.slice(pi), B.slice(pj));
+        }
+      }
+      for (let k = ea; k < A0.length; k++) push('eq', A0[k]);
+    };
+    rec(a, b);
+    return out;
+  }
+
+  /* ---------- 바뀐 부분 안의 형광펜: 단어 단위 ---------- */
+  // 단어 가운데가 바뀌면 단어 통째로, 앞/뒤(접두사·접미사·복수형·조사)만 바뀌면 그 글자만
+  // 같은 구절이 다른 위치로 옮겨진 경우는 '이동'(파랑)으로 따로 표시
+  const WORD_RE = /[\p{L}\p{N}_]+(?:['’][\p{L}\p{N}_]+)*|\s+|[^\p{L}\p{N}_\s]/gu;
+  const isWord = (v) => /[\p{L}\p{N}]/u.test(v);
+
+  // 한 단어가 다른 한 단어로 바뀌었을 때: 앞이나 뒤만 다르면 그 부분만 나눠서 반환, 아니면 null
+  function affixSplit(a, b) {
+    const A = Array.from(a), B = Array.from(b);
+    const min = Math.min(A.length, B.length), max = Math.max(A.length, B.length);
+    let p = 0;
+    while (p < min && A[p] === B[p]) p++;
+    let s = 0;
+    while (s < min - p && A[A.length - 1 - s] === B[B.length - 1 - s]) s++;
+    if (p && s) return null; // 가운데가 바뀜 → 단어 통째로
+    const need = Math.max(/^[\x00-\x7f]*$/.test(a + b) ? 3 : 2, Math.ceil(max / 2));
+    if (Math.max(p, s) < need) return null; // 공통 부분이 너무 짧으면 다른 단어로 봄
+    const cut = (X) => (p
+      ? [{ v: X.slice(0, p).join(''), m: 'eq' }, { v: X.slice(p).join(''), m: 'ch' }]
+      : [{ v: X.slice(0, X.length - s).join(''), m: 'ch' }, { v: X.slice(X.length - s).join(''), m: 'eq' }]
+    ).filter((x) => x.v);
+    return [cut(A), cut(B)];
+  }
+
+  // 반환: {o: 바뀌기 전 HTML, n: 바뀐 후 HTML}
+  function wordDiff(o, n) {
+    const A = o.match(WORD_RE) || [], B = n.match(WORD_RE) || [];
+    const ops = diffRaw(A, B, 4_000_000);
+    const oldT = [], newT = [], blocks = [];
+    let blk = null;
+    ops.forEach((op, i) => {
+      // 변경 사이에 낀 공백/문장부호만의 '일치'는 변경에 합쳐서 형광펜이 잘게 쪼개지지 않게
+      const glue = op.t === 'eq' && i > 0 && i < ops.length - 1 && !op.v.some(isWord);
+      if (op.t === 'eq' && !glue) {
+        blk = null;
+        op.v.forEach((v) => { oldT.push({ v, m: 'eq' }); newT.push({ v, m: 'eq' }); });
+        return;
+      }
+      if (!blk) { blk = { o: [], n: [], g: `b${blocks.length}`, os: oldT.length, ns: newT.length }; blocks.push(blk); }
+      const g = blk.g;
+      if (op.t !== 'add') op.v.forEach((v) => { blk.o.push(oldT.length); oldT.push({ v, m: 'ch', g }); });
+      if (op.t !== 'del') op.v.forEach((v) => { blk.n.push(newT.length); newT.push({ v, m: 'ch', g }); });
+    });
+
+    // 이동 찾기: 한쪽에서 사라진 구절(2단어 이상, 또는 8글자 이상 한 단어)이 다른 쪽 변경 안에 그대로 있으면
+    const words = (T, idx) => idx.filter((i) => T[i].m === 'ch' && isWord(T[i].v));
+    let movN = 0;
+    const findMove = (ST, sIdx, DT, dBlocks) => {
+      const sw = words(ST, sIdx);
+      if (!sw.length || (sw.length < 2 && Array.from(ST[sw[0]].v).length < 8)) return;
+      const key = sw.map((i) => ST[i].v);
+      for (const db of dBlocks) {
+        const dw = words(DT, db);
+        for (let s = 0; s + key.length <= dw.length; s++) {
+          if (!key.every((k, q) => DT[dw[s + q]].v === k)) continue;
+          const g = `m${movN++}`; // 옮겨진 구절의 짝 (누르면 양쪽이 함께 표시됨)
+          for (let i = sw[0]; i <= sw[sw.length - 1]; i++) Object.assign(ST[i], { m: 'mov', g });
+          for (let i = dw[s]; i <= dw[s + key.length - 1]; i++) Object.assign(DT[i], { m: 'mov', g });
+          return;
+        }
+      }
+    };
+    blocks.forEach((b) => findMove(oldT, b.o, newT, blocks.map((x) => x.n)));
+    blocks.forEach((b) => findMove(newT, b.n, oldT, blocks.map((x) => x.o)));
+
+    // 한 단어 ↔ 한 단어로 바뀐 곳은 접두사/접미사만 다른지 확인
+    blocks.forEach((b) => {
+      const ow = words(oldT, b.o), nw = words(newT, b.n);
+      if (ow.length !== 1 || nw.length !== 1) return;
+      const sp = affixSplit(oldT[ow[0]].v, newT[nw[0]].v);
+      if (sp) { oldT[ow[0]].parts = sp[0]; newT[nw[0]].parts = sp[1]; }
+    });
+
+    // 한쪽에만 있는 변경(순수 추가/삭제)은 반대쪽의 같은 위치에 숨은 표시(^)를 넣어둠 → 누르면 "여기" 표시
+    const oc = {}, nc = {};
+    const hasCh = (T, idx) => idx.some((i) => T[i].m === 'ch');
+    blocks.forEach((b) => {
+      const ho = hasCh(oldT, b.o), hn = hasCh(newT, b.n);
+      if (hn && !ho) (oc[b.os] = oc[b.os] || []).push(b.g);
+      if (ho && !hn) (nc[b.ns] = nc[b.ns] || []).push(b.g);
+    });
+
+    const html = (T, cls, carets, caretCls, caretLbl, movLbl) => {
+      let out = '', buf = '', m = null, g = null;
+      const seen = new Set();
+      const flush = () => {
+        if (!buf) return;
+        if (m === 'eq') out += esc(buf);
+        else {
+          const lbl = m === 'mov' && !seen.has(g) ? ` data-l="${movLbl}"` : '';
+          seen.add(g);
+          out += `<mark class="${ID}-${m === 'mov' ? 'mov' : cls}" data-g="${g}"${lbl}>${esc(buf)}</mark>`;
+        }
+        buf = '';
+      };
+      const caretAt = (i) => {
+        if (!carets[i]) return;
+        flush();
+        m = null;
+        carets[i].forEach((cg) => { out += `<span class="${ID}-ins ${caretCls}" data-g="${cg}" data-l="${caretLbl}"></span>`; });
+      };
+      T.forEach((t, i) => {
+        caretAt(i);
+        (t.parts || [t]).forEach((x) => {
+          const xg = x.m === 'eq' ? null : t.g;
+          if (x.m !== m || xg !== g) { flush(); m = x.m; g = xg; }
+          buf += x.v;
+        });
+      });
+      caretAt(T.length);
+      flush();
+      return out;
+    };
+    return {
+      o: html(oldT, 'rm', oc, 'add', '＋ 여기에 추가', '원래 위치'),
+      n: html(newT, 'grn', nc, 'del', '－ 여기서 빠짐', '옮겨온 위치'),
+    };
+  }
+
+  // 토큰 나누기. 줄바꿈은 항상 별도 구분자(비교에서 제외), 줄 안은 문장 단위 또는 줄 통째로
+  // 반환: [{s, e, k}]  s/e = 원문에서의 위치, k = 비교용 키 (null이면 비교에서 제외)
+  const SENT_RE = /[^.!?。！？]+[.!?。！？]*["'”’』」)\]]*[ \t]*|[.!?。！？]+["'”’』」)\]]*[ \t]*/g;
+  const CODE_RE = /[^;{}]+[;{}]*|[;{}]+/g;
+  const LONG_LINE = 500;
+  function tokenize(text, unit, ignoreWs) {
+    const toks = [];
+    let pos = 0;
+    text.split('\n').forEach((line, li) => {
+      if (li > 0) { toks.push({ s: pos, e: pos + 1, k: null }); pos += 1; }
+      // 줄 단위라도 아주 긴 줄(압축된 코드 등)은 ; { } 기준으로 잘게 나눠서 비교
+      const pieces = unit === 'line' ? (line.length > LONG_LINE ? line.match(CODE_RE) : [line])
+        : !line ? [line] : line.match(SENT_RE);
+      for (const piece of pieces) {
+        let k;
+        if (ignoreWs) k = piece.replace(/\s+/g, ' ').trim() || null;
+        else k = unit === 'line' ? piece : (piece.trim() || piece);
+        toks.push({ s: pos, e: pos + piece.length, k });
+        pos += piece.length;
+      }
+    });
+    return toks;
+  }
+
+  // 바뀐 곳(hunk) 계산: 일치하는 토큰 사이의 틈마다 하나
+  // hunk = {s, e, old, nw, dels, adds}  → 지금 내용 a의 [s, e) 구간을 nw로 바꾸면 그 부분이 적용됨
+  function computeHunks(a, b, unit = opt.unit, ignoreWs = opt.ignoreWs) {
+    const TA = tokenize(a, unit, ignoreWs), TB = tokenize(b, unit, ignoreWs);
+    const ia = [], ib = [];
+    TA.forEach((t, i) => { if (t.k !== null) ia.push(i); });
+    TB.forEach((t, i) => { if (t.k !== null) ib.push(i); });
+    const ops = diffRaw(ia.map((i) => TA[i].k), ib.map((i) => TB[i].k));
+    const pairs = [], added = [], removed = [];
+    let x = 0, y = 0;
+    for (const op of ops) {
+      for (let c = 0; c < op.v.length; c++) {
+        if (op.t === 'eq') { pairs.push([ia[x], ib[y]]); x++; y++; }
+        else if (op.t === 'del') { const t = TA[ia[x++]]; removed.push(a.slice(t.s, t.e).trim()); }
+        else { const t = TB[ib[y++]]; added.push(b.slice(t.s, t.e).trim()); }
+      }
+    }
+    const hunks = [];
+    let pa = -1, pb = -1;
+    const gap = (na, nb) => {
+      let dels = 0, adds = 0;
+      for (let i = pa + 1; i < na; i++) if (TA[i].k !== null) dels++;
+      for (let j = pb + 1; j < nb; j++) if (TB[j].k !== null) adds++;
+      if (!dels && !adds) return;
+      const s = pa < 0 ? 0 : TA[pa].e, e = na >= TA.length ? a.length : TA[na].s;
+      const bs = pb < 0 ? 0 : TB[pb].e, be = nb >= TB.length ? b.length : TB[nb].s;
+      hunks.push({ s, e, bs, be, old: a.slice(s, e), nw: b.slice(bs, be), dels, adds });
+    };
+    for (const [i, j] of pairs) { gap(i, j); pa = i; pb = j; }
+    gap(TA.length, TB.length);
+    return { hunks, added: added.filter(Boolean), removed: removed.filter(Boolean) };
+  }
+
+  const disp = (s) => s.replace(/^\n+|\n+$/g, '');
+
+  // 차이 표시 HTML: 바뀐 부분은 붉게, 바로 아래 라운드 박스에 새 내용(바뀐 글자는 연한 초록)
+  const hunkKey = (h) => `${h.old}\u0000${h.nw}`;
+  const FOLD_KEEP = 2; // 접을 때 바뀐 곳 앞뒤로 남겨두는 줄 수
+
+  // 바뀌지 않은 부분: 길면 바뀐 곳 바로 앞뒤 몇 줄만 남기고 접기
+  function eqHtml(s, isFirst, isLast) {
+    const t = disp(s);
+    if (!t) return '';
+    const plain = (x) => { const y = disp(x); return y ? `<div class="${ID}-plain">${esc(y)}</div>` : ''; };
+    if (!opt.fold) return plain(t);
+    const CAP = 160; // 남겨두는 앞뒤 문맥은 줄 수와 상관없이 최대 이 글자 수까지 (아주 긴 줄 대비)
+    let h = 0, tl = t.length;
+    if (!isFirst) {
+      let p = -1;
+      for (let k = 0; k < FOLD_KEEP; k++) { const q = t.indexOf('\n', p + 1); if (q < 0) { p = t.length; break; } p = q; }
+      h = Math.min(p, CAP);
+    }
+    if (!isLast) {
+      let p = t.length;
+      for (let k = 0; k < FOLD_KEEP; k++) { const q = t.lastIndexOf('\n', p - 1); if (q < 0) { p = -1; break; } p = q; }
+      tl = Math.max(p + 1, t.length - CAP);
+    }
+    if (h >= tl) return plain(t);
+    const mid = disp(t.slice(h, tl));
+    const ml = mid.split('\n').length;
+    if (ml <= 2 && mid.length < 200) return plain(t);
+    const what = ml >= 3 ? `${ml.toLocaleString()}줄` : `${Array.from(mid).length.toLocaleString()}자`;
+    return plain(t.slice(0, h))
+      + `<div class="${ID}-fold"><span class="${ID}-foldbar">··· 같은 내용 ${what} 접힘 · 눌러서 펼치기 ···</span>`
+      + `<div class="${ID}-plain ${ID}-foldtxt">${esc(mid)}</div></div>`
+      + plain(t.slice(tl));
+  }
+
+  // withApply: 적용/수정/건너뛰기 버튼까지 그리기 (비교 화면용)
+  function renderSegments(a, hunks, withApply) {
+    let html = '', cur = 0;
+    const empty = `<span class="${ID}-ph">(빈 줄)</span>`;
+    hunks.forEach((h, i) => {
+      html += eqHtml(a.slice(cur, h.s), i === 0, false);
+      if (withApply && skipped.has(hunkKey(h))) {
+        const peek = disp(h.nw).replace(/\s+/g, ' ').trim() || disp(h.old).replace(/\s+/g, ' ').trim();
+        html += `<div class="${ID}-hunk skipped" data-h="${i}"><div class="${ID}-skipline" title="눌러서 다시 보기">⤼ 건너뜀 · ${esc(peek.slice(0, 40))}${peek.length > 40 ? '…' : ''}</div></div>`;
+        cur = h.e;
+        return;
+      }
+      const o = disp(h.old), n = disp(h.nw);
+      const wd = h.dels && h.adds && o && n ? wordDiff(o, n) : null;
+      let inner = '';
+      if (h.dels) {
+        inner += `<div class="${ID}-old">` + (!o ? empty : wd ? wd.o : `<mark class="${ID}-rm">${esc(o)}</mark>`) + '</div>';
+      }
+      if (h.adds) {
+        inner += `<div class="${ID}-newbox">` + (!n ? empty : wd ? wd.n : `<mark class="${ID}-grn">${esc(n)}</mark>`) + '</div>';
+      }
+      const btn = withApply ? `<div class="${ID}-hbtns">`
+        + `<button class="${ID}-apply ${ID}-btn menu_button" data-h="${i}" title="이 부분만 편집칸에 적용">적용</button>`
+        + `<button class="${ID}-hed ${ID}-btn menu_button" data-h="${i}" title="고쳐서 적용">수정</button>`
+        + `<button class="${ID}-hskip ${ID}-btn menu_button" data-h="${i}" title="적용하지 않고 넘어가기">건너뛰기</button></div>` : '';
+      html += `<div class="${ID}-hunk${withApply ? ' ap' : ''}" data-h="${i}">${inner}${btn}</div>`;
+      cur = h.e;
+    });
+    html += eqHtml(a.slice(cur), !hunks.length, true);
+    return html;
+  }
+
+  // 모달(저장 확인, 이력 미리보기)용: a → b 로 바뀌는 부분
+  function renderResult(a, b) {
+    if (a === b) return '(차이 없음)';
+    const { hunks } = computeHunks(a, b);
+    return hunks.length ? renderSegments(a, hunks, false) : '(공백/줄바꿈 차이만 있어요)';
+  }
+
+  /* ---------- 테마 따라가기 ---------- */
+  function applyTheme() {
+    try {
+      const base = P.getComputedStyle($('close1')).backgroundColor;
+      if (base) panel.style.setProperty('--pd-btnbg', base);
+    } catch (e) { /* 무시 */ }
+    try {
+      const ref = D.querySelector('#completion_prompt_manager_list li, .completion_prompt_manager_prompt');
+      if (!ref) return;
+      const cs = P.getComputedStyle(ref);
+      if (cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)') panel.style.setProperty('--pd-bg', cs.backgroundColor);
+      if (cs.borderTopColor && parseFloat(cs.borderTopWidth) > 0) panel.style.setProperty('--pd-bd', cs.borderTopColor);
+      if (cs.borderRadius) panel.style.setProperty('--pd-r', cs.borderRadius);
+    } catch (e) { /* 무시 */ }
+  }
+
+  /* ---------- 프리셋 읽기/쓰기 ---------- */
+  let prompts = [];
+  let unused = new Set();
+  let current = null;
+  let presetName = '';
+
+  const SCRATCH = { id: '__scratch', name: '자유 비교', content: '' };
+  const isScratch = (p) => p === SCRATCH;
+  const MARKER_IDS = new Set(['worldInfoBefore', 'personaDescription', 'charDescription', 'charPersonality',
+    'scenario', 'worldInfoAfter', 'dialogueExamples', 'chatHistory']);
+  const isMarker = (p) => {
+    try { if (typeof isPresetPlaceholderPrompt === 'function') return isPresetPlaceholderPrompt(p); } catch (e) { /* 무시 */ }
+    return MARKER_IDS.has(p.id) || p.marker === true;
+  };
+
+  const loadedName = () => { try { return getLoadedPresetName?.() || ''; } catch (e) { return ''; } };
+  // 지금 쓰고 있는 프리셋이면 'in_use'(화면에 보이는 상태, 저장 안 한 수정 포함)에서 읽기
+  const readPreset = async (name) => getPreset(name && name === loadedName() ? 'in_use' : name);
+  const allPrompts = (pr) => [...(pr.prompts || []), ...(pr.prompts_unused || [])];
+  const samePrompt = (x, target) => (target.id !== undefined ? x.id === target.id : x.name === target.name);
+  function findPrompt(pr, target) {
+    const t = allPrompts(pr).find((x) => samePrompt(x, target));
+    if (!t) throw new Error('프리셋에서 해당 토글을 찾지 못했어요');
+    return t;
+  }
+
+  async function writeOne(name, target, fn) {
+    if (typeof updatePresetWith === 'function') {
+      await updatePresetWith(name, (pr) => { fn(findPrompt(pr, target)); return pr; });
+    } else {
+      const pr = await getPreset(name);
+      fn(findPrompt(pr, target));
+      await replacePreset(name, pr);
+    }
+  }
+  // fn은 값을 '설정'만 하는 함수여야 함 (두 번 실행될 수 있음)
+  // 지금 쓰고 있는 프리셋이면 파일과 'in_use' 둘 다 반영 → 바로 적용 + 실리의 저장 안 된 다른 수정도 유지
+  async function writePrompt(target, fn) {
+    await writeOne(presetName, target, fn);
+    if (presetName === loadedName()) await writeOne('in_use', target, fn);
+  }
+
+  async function fillPresetNames() {
+    let names = [];
+    try { names = getPresetNames(); } catch (e) { console.error('[pdiff] getPresetNames 실패', e); }
+    const prev = $('sel').value || presetName;
+    const loaded = loadedName();
+    $('sel').innerHTML = names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+    if (prev && names.includes(prev)) $('sel').value = prev;
+    else if (loaded && names.includes(loaded)) $('sel').value = loaded;
+  }
+
+  async function loadPresetPrompts() {
+    presetName = $('sel').value;
+    if (!presetName) { prompts = []; unused = new Set(); renderList(); return false; }
+    try {
+      const p = await readPreset(presetName);
+      unused = new Set(p.prompts_unused || []);
+      prompts = allPrompts(p);
+    } catch (e) {
+      console.error('[pdiff] getPreset 실패', e);
+      prompts = [];
+      unused = new Set();
+      $('list').textContent = '프리셋을 불러오지 못했어요 (콘솔 확인)';
+      return false;
+    }
+    renderList();
+    return true;
+  }
+
+  // 패널 열 때 / 새로고침 버튼: 항상 최신 내용으로 다시 불러오기
+  async function refreshAll(showToast) {
+    await fillPresetNames();
+    const inDetail = panel.dataset.view === 'detail' && current && !isScratch(current);
+    const st = $('list').scrollTop;
+    if (!inDetail) $('list').textContent = '불러오는 중…';
+    const oldBase = inDetail ? current.content || '' : '';
+    if (!(await loadPresetPrompts())) return;
+    $('list').scrollTop = st;
+    if (inDetail) {
+      const fresh = prompts.find((x) => samePrompt(x, current));
+      if (!fresh) { toast('warning', '이 토글을 프리셋에서 찾지 못했어요 (삭제되었을 수 있어요)'); return; }
+      current = fresh;
+      if ((fresh.content || '') !== oldBase) toast('warning', '이 토글이 다른 곳에서 바뀌었어요. 편집칸 내용은 그대로 두었어요 (저장하면 덮어써요)');
+      updateCounts();
+    }
+    if (showToast) toast('success', '새로 불러왔어요');
+  }
+
+  function renderFilters() {
+    panel.querySelectorAll('[data-filter]').forEach((b) => b.classList.toggle('on', b.dataset.filter === opt.filter));
+  }
+
+  function renderList() {
+    renderFilters();
+    const list = $('list');
+    list.innerHTML = '';
+    const q = ($('search').value || '').trim().toLowerCase();
+
+    if (opt.filter === 'all' && !q) {
+      const el = D.createElement('div');
+      el.className = `${ID}-item scr`;
+      el.innerHTML = `<span class="${ID}-name">📝 자유 비교<span class="${ID}-draft"> · 프리셋 없이 글/코드 붙여넣어 비교${hasDraft(SCRATCH) ? ' · 작업 중' : ''}</span></span>`;
+      el.onclick = () => openDetail(SCRATCH);
+      list.appendChild(el);
+    }
+
+    let shown = 0;
+    prompts.forEach((p, idx) => {
+      if (q && !`${p.name || ''}\n${p.content || ''}`.toLowerCase().includes(q)) return;
+      const marker = isMarker(p), un = unused.has(p), draft = !marker && hasDraft(p);
+      if (opt.filter === 'on' && !(p.enabled && !un)) return;
+      if (opt.filter === 'draft' && !draft) return;
+      shown++;
+      const el = D.createElement('div');
+      el.className = `${ID}-item` + (p.enabled ? ' en' : '') + (marker ? ' marker' : '');
+      const badge = marker ? `<span class="${ID}-badge">자리 표시</span>` : un ? `<span class="${ID}-badge">미사용</span>` : '';
+      const sw = un ? '' : `<i class="${ID}-sw fa-solid ${p.enabled ? 'fa-toggle-on' : 'fa-toggle-off'}"></i>`;
+      el.innerHTML = `<span class="${ID}-name">${esc(p.name || p.id || `(이름 없음 ${idx})`)}${draft ? `<span class="${ID}-draft"> · 수정 중</span>` : ''}</span>${badge}${sw}`;
+      el.onclick = () => {
+        if (marker) { toast('info', '채팅 기록·월드인포 같은 자리 표시 토글이라 내용이 없어요'); return; }
+        openDetail(p);
+      };
+      el.querySelector(`.${ID}-sw`)?.addEventListener('click', (e) => { e.stopPropagation(); toggleEnabled(p, el); });
+      list.appendChild(el);
+    });
+    if (!shown) {
+      const msg = D.createElement('div');
+      msg.style.cssText = 'opacity:.7;padding:6px 2px';
+      msg.textContent = !prompts.length ? '토글이 없어요' : q ? '검색 결과가 없어요' : '해당하는 토글이 없어요';
+      list.appendChild(msg);
+    }
+  }
+
+  /* ---------- 토글별 작업환경 (수정 중 내용 보존) ---------- */
+  // 토글마다 독립적으로: 수정 중인 내용, 비교 입력, 비교/추출 열림 상태, 되돌리기 기록
+  const LSK = WS_PFX;
+  const HIST_MAX = 30;           // 보관하는 되돌리기 기록 최대 개수
+  const HIST_BUDGET = 1_000_000; // 되돌리기 기록 전체 글자 수 한도 (큰 파일이면 개수가 줄어듦)
+  const wsKeyOf = (p) => (isScratch(p) ? '__scratch' : `${presetName}::${p.id ?? p.name}`);
+
+  const wsGet = (key) => bigGet(LSK + key);
+  const wsDrop = (key) => bigDel(LSK + key);
+  // 목록용: 내용을 읽지 않고 meta만 보고 판단
+  const hasDraft = (p) => !!meta[LSK + wsKeyOf(p)]?.d;
+
+  function saveWorkspace() {
+    clearTimeout(wsTimer);
+    if (!current) return;
+    histPush(); // 입력 중이던 내용 먼저 기록
+    const key = wsKeyOf(current);
+    const ws = {
+      base: current.content || '',
+      draft: $('orig').value,
+      input: $('input').value,
+      src,
+      ofile,
+      cmp: $('cmp').classList.contains('open'),
+      ex: $('exwrap').classList.contains('open'),
+      hist: hist.slice(),
+      hpos,
+      skip: [...skipped],
+    };
+    const empty = isScratch(current) ? !ws.draft && !ws.input
+      : ws.draft === ws.base && !ws.input && !ws.cmp && ws.hist.length <= 1;
+    if (empty) { wsDrop(key); return; }
+    // 되돌리기 기록은 최근 것부터 글자 수 한도 안에서만 보관 (최소 1개)
+    if (!hist.length) hist = [ws.draft];
+    let off = hist.length - 1, total = hist[off].length;
+    while (off > 0 && hist.length - off < (useIdb ? HIST_MAX : 5) && total + hist[off - 1].length <= HIST_BUDGET) {
+      off--;
+      total += hist[off].length;
+    }
+    const stored = { ...ws, hist: hist.slice(off), hpos: Math.max(0, hpos - off) };
+    if (!bigSet(LSK + key, stored, { ...ws, hist: [ws.draft], hpos: 0 })) warnStore();
+  }
+  let wsTimer = null;
+  const wsSchedule = () => { clearTimeout(wsTimer); wsTimer = setTimeout(saveWorkspace, 500); };
+
+  /* ---------- 되돌리기 / 다시 실행 ---------- */
+  const isDirty = () => !!current && $('orig').value !== (current.content || '');
+
+  // 편집 기록 (ctrl+z / ctrl+y 처럼 한 단계씩)
+  let hist = [], hpos = 0, hTimer = null;
+
+  function refreshButtons() {
+    $('undo').style.opacity = hpos > 0 ? '1' : '.35';
+    $('redo').style.opacity = hpos < hist.length - 1 ? '1' : '.35';
+  }
+  function histReset() {
+    clearTimeout(hTimer);
+    hist = [$('orig').value];
+    hpos = 0;
+    refreshButtons();
+  }
+  function histPush() {
+    clearTimeout(hTimer);
+    const v = $('orig').value;
+    if (v === hist[hpos]) return;
+    hist = hist.slice(0, hpos + 1);
+    hist.push(v);
+    if (hist.length > 100) hist.shift();
+    hpos = hist.length - 1;
+    refreshButtons();
+  }
+  const histSchedule = () => { clearTimeout(hTimer); hTimer = setTimeout(histPush, 500); };
+  function histMove(d) {
+    histPush(); // 입력 중이던 내용 먼저 기록
+    const np = hpos + d;
+    if (np < 0 || np >= hist.length) return;
+    hpos = np;
+    $('orig').value = hist[hpos];
+    refreshButtons();
+    updateDiff();
+    wsSchedule();
+  }
+
+  // 목록의 스위치로 토글 켜기/끄기 (항상 최신 상태 기준으로 뒤집기)
+  async function toggleEnabled(p, el) {
+    try {
+      const fresh = findPrompt(await readPreset(presetName), p);
+      const next = !fresh.enabled;
+      await writePrompt(p, (t) => { t.enabled = next; });
+      p.enabled = next;
+      el.classList.toggle('en', next);
+      const sw = el.querySelector(`.${ID}-sw`);
+      sw.classList.toggle('fa-toggle-on', next);
+      sw.classList.toggle('fa-toggle-off', !next);
+    } catch (e) {
+      console.error('[pdiff] 토글 변경 실패', e);
+      toast('error', '토글을 바꾸지 못했어요 (콘솔 확인)');
+    }
+  }
+
+  /* ---------- 저장 이력 (저장할 때 덮어쓰기 전 내용을 보관) ---------- */
+  const VK = VER_PFX;
+  const verGet = (key) => bigGet(VK + key) || [];
+  function verPush(key, text) {
+    const a = verGet(key).slice();
+    if (a.length && a[a.length - 1].text === text) return;
+    a.push({ t: Date.now(), text });
+    while (a.length > 20) a.shift();
+    while (!bigSet(VK + key, a)) {
+      if (a.length <= 1) { warnStore(); return; }
+      a.splice(0, Math.ceil(a.length / 2));
+    }
+  }
+  const fmtTime = (ts) => {
+    const d = new Date(ts), z = (n) => String(n).padStart(2, '0');
+    return `${d.getMonth() + 1}월 ${d.getDate()}일 ${z(d.getHours())}:${z(d.getMinutes())}`;
+  };
+
+  /* ---------- 글자 수 / 대략적인 토큰 수 ---------- */
+  const tokEst = (t) => {
+    let c = 0, o = 0;
+    for (const ch of t) { if (/[　-鿿가-힯＀-￯]/.test(ch)) c++; else o++; }
+    return Math.round(c * 1.2 + o / 3.8);
+  };
+  const countText = (t) => `${Array.from(t).length.toLocaleString()}자 · ${t ? t.split('\n').length : 0}줄 · 약 ${tokEst(t).toLocaleString()}토큰`;
+
+  // 비교 입력칸에 '다른 토글에서 불러오기'로 가져온 출처 {name, preset, content}
+  let src = null;
+  function renderSrc() {
+    const t = $('ititle'), s = $('isrc');
+    if (!src) { t.classList.remove('open'); t.textContent = ''; s.textContent = ''; return; }
+    const edited = $('input').value !== src.content;
+    t.textContent = src.name;
+    t.classList.add('open');
+    s.textContent = `· ${src.preset}` + (edited ? ' (수정됨)' : '');
+  }
+  function setSrc(v) { src = v; renderSrc(); }
+
+  function updateCounts() {
+    if (!current) return;
+    const a = $('orig').value, saved = current.content || '';
+    const n = Array.from(a).length, d = n - Array.from(saved).length;
+    $('ocnt').textContent = countText(a) + (!isScratch(current) && a !== saved ? ` (저장본 대비 ${d >= 0 ? '+' : ''}${d})` : '');
+    const b = $('input').value;
+    $('icnt').textContent = b ? countText(b) : '';
+    renderSrc();
+  }
+
+  /* ---------- 팝업 ---------- */
+  function openModal(title, body, buttons) {
+    $('mtitle').textContent = title;
+    const mb = $('mbody');
+    mb.innerHTML = '';
+    if (typeof body === 'string') mb.innerHTML = body; else mb.appendChild(body);
+    const mf = $('mfoot');
+    mf.innerHTML = '';
+    buttons.forEach((b) => {
+      const el = D.createElement('button');
+      el.className = `${ID}-btn menu_button`;
+      el.textContent = b.label;
+      el.onclick = b.onClick;
+      mf.appendChild(el);
+    });
+    modal.classList.add('open');
+    mb.scrollTop = 0;
+  }
+  function closeModal() { modal.classList.remove('open'); }
+  const modalOpen = () => modal.classList.contains('open');
+
+  async function openHistory() {
+    if (!current || isScratch(current)) return;
+    await bigLoad(VK + wsKeyOf(current));
+    const vs = verGet(wsKeyOf(current)).slice().reverse();
+    const wrap = D.createElement('div');
+    wrap.className = `${ID}-mlist`;
+    if (!vs.length) wrap.textContent = '아직 저장 이력이 없어요. 저장할 때마다 덮어쓰기 전 내용이 여기에 쌓여요.';
+    vs.forEach((v) => {
+      const el = D.createElement('div');
+      el.className = `${ID}-item`;
+      const first = (v.text.split('\n').find((l) => l.trim()) || '(빈 내용)').trim().slice(0, 40);
+      el.innerHTML = `<span class="${ID}-name">${esc(fmtTime(v.t))} 저장 전 버전<br><span class="${ID}-draft">${esc(first)} · ${Array.from(v.text).length.toLocaleString()}자</span></span>`;
+      el.onclick = () => openVersionPreview(v);
+      wrap.appendChild(el);
+    });
+    openModal('저장 이력', wrap, [{ label: '닫기', onClick: closeModal }]);
+  }
+
+  function openVersionPreview(v) {
+    const cur = $('orig').value;
+    const body = D.createElement('div');
+    body.innerHTML = `<div class="${ID}-label">현재 편집 내용 → 이 버전으로 바꾸면 달라지는 부분</div>` +
+      `<div class="${ID}-box">${renderResult(cur, v.text)}</div>`;
+    openModal(`${fmtTime(v.t)} 저장 전 버전`, body, [
+      { label: '← 목록', onClick: openHistory },
+      { label: '편집칸에 불러오기', onClick: () => {
+        histPush();
+        $('orig').value = v.text;
+        histPush();
+        updateDiff();
+        wsSchedule();
+        closeModal();
+        toast('success', '편집칸에 불러왔어요. 저장하면 프리셋에 적용돼요');
+      } },
+    ]);
+  }
+
+  // 다른 토글(같은/다른 프리셋)의 내용을 비교 입력칸으로
+  function openPicker() {
+    const sel = D.createElement('select');
+    sel.className = 'text_pole';
+    sel.style.cssText = 'font-size:13px;margin-bottom:6px;width:100%';
+    Array.from($('sel').options).forEach((o) => {
+      const op = D.createElement('option');
+      op.value = o.value;
+      op.textContent = o.textContent;
+      sel.appendChild(op);
+    });
+    sel.value = presetName;
+    const list = D.createElement('div');
+    list.className = `${ID}-mlist`;
+    const fill = (arr) => {
+      list.innerHTML = '';
+      arr = arr.filter((p) => !isMarker(p));
+      if (!arr.length) { list.textContent = '토글이 없어요'; return; }
+      arr.forEach((p) => {
+        const el = D.createElement('div');
+        el.className = `${ID}-item`;
+        el.innerHTML = `<span class="${ID}-name">${esc(p.name || p.id || '(이름 없음)')}</span>`;
+        el.onclick = () => {
+          $('input').value = p.content || '';
+          setSrc({ name: p.name || p.id || '(이름 없음)', preset: sel.value, content: p.content || '' });
+          closeModal();
+          updateDiff(true);
+          wsSchedule();
+          toast('success', '비교 입력칸에 불러왔어요');
+        };
+        list.appendChild(el);
+      });
+    };
+    fill(prompts);
+    sel.onchange = async () => {
+      list.textContent = '불러오는 중…';
+      try { fill(allPrompts(await readPreset(sel.value))); } catch (e) { list.textContent = '불러오지 못했어요'; }
+    };
+    const body = D.createElement('div');
+    body.append(sel, list);
+    openModal('토글 선택 → 비교 입력칸에 불러오기', body, [{ label: '닫기', onClick: closeModal }]);
+  }
+
+  /* ---------- 보관 데이터 정리 ---------- */
+  const fmtSize = (b) => (!b ? '0KB' : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024)).toLocaleString()}KB` : `${(b / 1048576).toFixed(1)}MB`);
+  const OLD_DAYS = 30;
+
+  // 지금 없는 프리셋/토글의 데이터인지 (확인할 수 없으면 남겨둠)
+  function makeExistsCheck() {
+    let names = [];
+    try { names = getPresetNames(); } catch (e) { return () => true; }
+    const ids = {};
+    return (k) => {
+      const rest = k.startsWith(LSK) ? k.slice(LSK.length) : k.slice(VK.length);
+      if (rest === '__scratch') return true;
+      const cut = rest.lastIndexOf('::');
+      if (cut < 0) return false;
+      const pn = rest.slice(0, cut), id = rest.slice(cut + 2);
+      if (!names.includes(pn)) return false;
+      if (!ids[pn]) {
+        try {
+          ids[pn] = new Set(allPrompts(getPreset(pn === loadedName() ? 'in_use' : pn)).map((x) => String(x.id ?? x.name)));
+        } catch (e) { return true; }
+      }
+      return ids[pn].has(id);
+    };
+  }
+
+  async function openCleanup() {
+    await bigLoaded;
+    openModal('보관 데이터 정리', '<div class="pdiff-label">확인하는 중…</div>', [{ label: '닫기', onClick: closeModal }]);
+    const keys = Object.keys(meta);
+    const sum = (ks) => ks.reduce((a, k) => a + (meta[k]?.n || 0), 0);
+    const exists = makeExistsCheck();
+    const orphan = keys.filter((k) => !exists(k));
+    const verKeys = keys.filter((k) => k.startsWith(VK) && !orphan.includes(k));
+    await Promise.all(verKeys.map(bigLoad));
+    const cutoff = Date.now() - OLD_DAYS * 864e5;
+    let oldN = 0, oldB = 0;
+    verKeys.forEach((k) => (bigGet(k) || []).forEach((v) => { if (v.t < cutoff) { oldN++; oldB += sizeOf(v); } }));
+    const wsN = keys.filter((k) => k.startsWith(LSK)).length;
+
+    const wrap = D.createElement('div');
+    wrap.className = `${ID}-mlist`;
+    const info = D.createElement('div');
+    info.className = `${ID}-label`;
+    info.style.cssText = 'font-size:12px;margin-bottom:4px';
+    info.innerHTML = `보관 중: 약 <b>${fmtSize(sum(keys))}</b> · 작업 내용 ${wsN}개 · 저장 이력 토글 ${keys.length - wsN}개<br>`
+      + `${useIdb ? '브라우저의 이 스크립트 전용 저장소(IndexedDB)에 있어요. 실리 동작에는 영향이 없어요.' : '브라우저 localStorage에 있어요.'}`;
+    wrap.appendChild(info);
+
+    const addAction = (title, desc, count, run) => {
+      const el = D.createElement('div');
+      el.className = `${ID}-item`;
+      if (!count) el.style.opacity = '.45';
+      el.innerHTML = `<span class="${ID}-name">${esc(title)}<br><span class="${ID}-draft">${esc(desc)}</span></span>`;
+      el.onclick = () => {
+        if (!count) return;
+        openModal('정말 지울까요?', `<div>${esc(title)}</div><div class="${ID}-label" style="margin-top:6px">${esc(desc)}<br>지운 데이터는 되돌릴 수 없어요.</div>`, [
+          { label: '취소', onClick: openCleanup },
+          { label: '지우기', onClick: async () => { await run(); renderList(); toast('success', '정리했어요'); openCleanup(); } },
+        ]);
+      };
+      wrap.appendChild(el);
+    };
+
+    addAction('없는 프리셋·토글의 데이터 지우기',
+      orphan.length ? `지워졌거나 이름이 바뀐 프리셋/토글 ${orphan.length}개 · 약 ${fmtSize(sum(orphan))}` : '정리할 게 없어요',
+      orphan.length, async () => { orphan.forEach(bigDel); });
+    addAction(`${OLD_DAYS}일 지난 저장 이력 지우기`,
+      oldN ? `저장 이력 ${oldN}개 · 약 ${fmtSize(oldB)}` : '정리할 게 없어요',
+      oldN, async () => {
+        verKeys.forEach((k) => {
+          const a = (bigGet(k) || []).filter((v) => v.t >= cutoff);
+          if (a.length) bigSet(k, a); else bigDel(k);
+        });
+      });
+    addAction('전부 지우기',
+      keys.length ? `수정 중인 내용, 자유 비교, 저장 이력까지 모두 (약 ${fmtSize(sum(keys))}). 프리셋 자체는 그대로예요` : '정리할 게 없어요',
+      keys.length, async () => { Object.keys(meta).forEach(bigDel); });
+
+    openModal('보관 데이터 정리', wrap, [{ label: '닫기', onClick: closeModal }]);
+  }
+
+  /* ---------- 저장 (확인 후 적용) ---------- */
+  function doSave() {
+    if (!current || isScratch(current)) return;
+    if (!isDirty()) { toast('info', '바뀐 내용이 없어요'); return; }
+    const saved = current.content || '', draft = $('orig').value;
+    const d = Array.from(draft).length - Array.from(saved).length;
+    const body = D.createElement('div');
+    body.innerHTML = `<div class="${ID}-label">저장된 내용 → 수정한 내용 (${d >= 0 ? '+' : ''}${d}자)</div>` +
+      `<div class="${ID}-box">${renderResult(saved, draft)}</div>`;
+    openModal('이렇게 저장할까요?', body, [
+      { label: '취소', onClick: closeModal },
+      { label: '저장', onClick: () => { closeModal(); commitSave(); } },
+    ]);
+  }
+
+  async function commitSave(force = false) {
+    if (!current || isScratch(current)) return;
+    const target = current;
+    const text = $('orig').value, base = target.content || '';
+    try {
+      histPush();
+      // 불러온 뒤에 다른 곳(실리 프롬프트 매니저 등)에서 바뀌었는지 확인
+      const latest = findPrompt(await readPreset(presetName), target).content || '';
+      if (!force && latest !== base) {
+        const body = D.createElement('div');
+        body.innerHTML = `<div class="${ID}-label">불러온 뒤에 다른 곳에서 이렇게 바뀌었어요. 저장하면 이 변경은 사라져요 (저장 이력에는 남아요)</div>` +
+          `<div class="${ID}-box">${renderResult(base, latest)}</div>`;
+        openModal('다른 곳에서 바뀌었어요', body, [
+          { label: '취소', onClick: closeModal },
+          { label: '그래도 덮어쓰기', onClick: () => { closeModal(); commitSave(true); } },
+        ]);
+        return;
+      }
+      await writePrompt(target, (t) => { t.content = text; });
+      target.content = text;
+      await bigLoad(VK + wsKeyOf(target));
+      verPush(wsKeyOf(target), latest);
+      toast('success', '프리셋에 저장했어요');
+      if (current === target) { updateDiff(true); saveWorkspace(); }
+    } catch (e) {
+      console.error('[pdiff] 저장 실패', e);
+      toast('error', '저장하지 못했어요 (콘솔 확인)');
+    }
+  }
+
+  /* ---------- 화면 전환 ---------- */
+  function setCompare(open, focus = true) {
+    $('cmp').classList.toggle('open', open);
+    $('compare').classList.toggle('on', open);
+    if (open) { if (focus) $('input').focus(); updateDiff(true); }
+  }
+
+  function renderTitle() {
+    if (!current) return;
+    $('title').textContent = isScratch(current)
+      ? '📝 자유 비교' + (ofile ? ` · ${ofile.name}` : '')
+      : (current.name || current.id || '');
+  }
+
+  /* ---------- 파일 열기 / 다운로드 ---------- */
+  let ofile = null; // 자유 비교 위 칸에 연 파일 {name, crlf}
+  const fileIn = D.createElement('input');
+  fileIn.type = 'file';
+  fileIn.style.display = 'none';
+  panel.appendChild(fileIn);
+  let fileTarget = 'orig';
+  const CODE_EXT = /\.(json|jsonl|css|scss|less|js|mjs|cjs|ts|tsx|jsx|html?|xml|svg|ya?ml|toml|ini|cfg|conf|py|sh|bat|ps1|csv|tsv|vue|svelte|java|kt|c|cc|cpp|h|hpp|cs|go|rs|rb|php|sql|lua|swift|dart)$/i;
+
+  function openFile(which) {
+    fileTarget = which;
+    fileIn.value = '';
+    fileIn.click();
+  }
+  fileIn.addEventListener('change', () => {
+    const f = fileIn.files && fileIn.files[0];
+    if (!f || !current) return;
+    if (f.size > 5 * 1024 * 1024) { toast('warning', '파일이 너무 커요 (5MB까지 열 수 있어요)'); return; }
+    const r = new P.FileReader();
+    r.onerror = () => toast('error', '파일을 읽지 못했어요');
+    r.onload = () => {
+      let t = String(r.result || '');
+      const broken = (t.match(/\uFFFD/g) || []).length; // UTF-8로 읽히지 않은 글자
+      if (t.includes('\u0000') || broken > Math.max(3, t.length * 0.01)) { toast('error', '글자로 된 파일이 아니라서 열 수 없어요'); return; }
+      if (t.charCodeAt(0) === 0xfeff) t = t.slice(1); // BOM 제거
+      const crlf = /\r\n/.test(t);
+      t = t.replace(/\r\n?/g, '\n');
+      if (fileTarget === 'orig') {
+        histPush();
+        $('orig').value = t;
+        histPush();
+        ofile = { name: f.name, crlf };
+        renderTitle();
+      } else {
+        $('input').value = t;
+        setSrc({ name: f.name, preset: '파일', content: t });
+        if (!$('cmp').classList.contains('open')) setCompare(true, false);
+      }
+      // 코드 파일이면 줄 단위 비교로
+      if (CODE_EXT.test(f.name) && opt.unit !== 'line') {
+        opt.unit = 'line';
+        saveOpt();
+        renderOptButtons();
+        toast('info', '코드 파일이라 줄 단위 비교로 바꿨어요');
+      }
+      navIdx = -1;
+      updateDiff(true);
+      wsSchedule();
+      toast('success', `${f.name} 불러왔어요`);
+    };
+    r.readAsText(f);
+  });
+
+  // 위 칸 내용을 파일로 (자유 비교: 연 파일 이름 그대로 / 토글: 토글이름.txt)
+  function downloadOrig() {
+    if (!current) return;
+    let t = $('orig').value;
+    let name;
+    if (isScratch(current)) {
+      name = ofile ? ofile.name : '자유비교.txt';
+      if (ofile && ofile.crlf) t = t.replace(/\n/g, '\r\n'); // 원래 파일의 줄바꿈 방식 유지
+    } else {
+      name = `${String(current.name || current.id || 'toggle').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'toggle'}.txt`;
+    }
+    try {
+      const url = P.URL.createObjectURL(new P.Blob([t], { type: 'text/plain;charset=utf-8' }));
+      const a = D.createElement('a');
+      a.href = url;
+      a.download = name;
+      D.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => P.URL.revokeObjectURL(url), 2000);
+      toast('success', `${name} 내려받기를 시작했어요`);
+    } catch (e) {
+      console.error('[pdiff] 다운로드 실패', e);
+      toast('error', '내려받지 못했어요. 복사 버튼으로 복사해 주세요');
+    }
+  }
+
+  async function openDetail(p) {
+    await bigLoad(LSK + wsKeyOf(p)); // 이 토글의 보관 내용만 읽기
+    current = p;
+    const scratch = isScratch(p);
+    panel.classList.toggle('scratch', scratch);
+    ofile = null;
+    $('olabel').textContent = scratch ? '지금 내용 (여기에 붙여넣기 · 적용하면 이 칸이 바뀌어요)' : '토글 내용 (직접 수정 후 저장)';
+    const key = wsKeyOf(p);
+    let ws = wsGet(key);
+    // 저장된 내용이 다른 곳에서 바뀌었을 때: 수정 중이던 게 있으면 유지하고 알려주기, 없으면 버림
+    if (ws && !scratch && ws.base !== (p.content || '')) {
+      if (ws.draft !== ws.base) toast('warning', '저장된 내용이 다른 곳에서 바뀌었어요. 수정 중이던 내용은 그대로 두었어요 (저장하면 덮어써요)');
+      else { wsDrop(key); ws = null; }
+    }
+
+    $('orig').value = ws ? ws.draft : (p.content || '');
+    $('input').value = ws ? ws.input : '';
+    setSrc(ws && ws.src ? ws.src : null);
+    skipped = new Set(ws && ws.skip ? ws.skip : []);
+    ofile = scratch && ws && ws.ofile ? ws.ofile : null;
+    renderTitle();
+    $('result').innerHTML = '';
+    last = null;
+    navIdx = -1;
+    $('exwrap').classList.toggle('open', !!(ws && ws.ex));
+    $('extract').classList.toggle('on', !!(ws && ws.ex));
+
+    if (ws && ws.hist && ws.hist.length) {
+      hist = ws.hist.slice();
+      hpos = Math.min(Math.max(ws.hpos, 0), hist.length - 1);
+      refreshButtons();
+    } else {
+      histReset();
+    }
+    setCompare(scratch || !!(ws && ws.cmp), false);
+    updateCounts();
+    panel.dataset.view = 'detail';
+    $('dbody').scrollTop = 0;
+  }
+
+  function backToList() {
+    closeModal();
+    saveWorkspace(); // 수정 중인 내용은 그대로 보존
+    current = null;
+    setCompare(false);
+    panel.classList.remove('scratch');
+    panel.dataset.view = 'list';
+    const st = $('list').scrollTop;
+    renderList(); // '수정 중' 표시 갱신
+    $('list').scrollTop = st;
+  }
+
+  /* ---------- 비교 표시 / 부분 적용 / 이동 ---------- */
+  let last = null;   // 마지막으로 그린 비교 결과 {a, b, hunks, added, removed}
+  let navIdx = -1;   // 지금 보고 있는 바뀐 곳 번호
+  let dTimer = null;
+  let skipped = new Set(); // 건너뛴 바뀐 곳 (내용 기준이라 다른 곳을 적용해도 유지됨)
+  const activeIdx = () => (last ? last.hunks.map((h, i) => i).filter((i) => !skipped.has(hunkKey(last.hunks[i]))) : []);
+
+  function renderOptButtons() {
+    panel.querySelectorAll('[data-unit]').forEach((b) => b.classList.toggle('on', b.dataset.unit === opt.unit));
+    $('ws').classList.toggle('on', !!opt.ignoreWs);
+    $('foldopt').classList.toggle('on', !!opt.fold);
+    panel.classList.toggle('mono', opt.unit === 'line');
+    $('extract').textContent = `바뀐 ${unitWord()}만 추출`;
+    $('exlabel').textContent = `바뀐 ${unitWord()}만 추출`;
+  }
+
+  // 입력 중에는 잠깐 기다렸다가 다시 계산 (긴 글에서 끊김 방지)
+  function updateDiff(now = false) {
+    updateCounts();
+    clearTimeout(dTimer);
+    if (now) renderDiffNow(); else dTimer = setTimeout(renderDiffNow, 250);
+  }
+
+  function renderDiffNow() {
+    clearTimeout(dTimer);
+    if (!current || !$('cmp').classList.contains('open')) return;
+    const a = $('orig').value, b = $('input').value;
+    if (!b.trim()) {
+      last = null;
+      $('result').innerHTML = `<span style="opacity:.6">비교할 내용을 입력하면 차이가 표시돼요</span>`;
+    } else {
+      last = { a, b, ...computeHunks(a, b) };
+      $('result').innerHTML = last.hunks.length ? renderSegments(a, last.hunks, true)
+        : `<span style="opacity:.6">${a === b ? '차이가 없어요' : '공백/줄바꿈 차이만 있어요'}</span>`;
+    }
+    if (!activeIdx().includes(navIdx)) navIdx = -1;
+    updateNav(false);
+    if ($('exwrap').classList.contains('open')) renderExtract();
+  }
+
+  function updateNav(scroll) {
+    const act = activeIdx(), k = last ? last.hunks.length - act.length : 0;
+    const pos = act.indexOf(navIdx);
+    $('navcnt').textContent = (act.length ? (pos >= 0 ? `${pos + 1}/${act.length}` : `${act.length}곳`) : '0곳') + (k ? ` · 건너뜀 ${k}` : '');
+    ['prev', 'next', 'applyall'].forEach((id) => { $(id).disabled = !act.length; });
+    $('result').querySelectorAll(`.${ID}-hunk`).forEach((el) => el.classList.toggle('cur', Number(el.dataset.h) === navIdx));
+    if (scroll && navIdx >= 0) $('result').querySelector(`.${ID}-hunk[data-h="${navIdx}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
+  // 건너뛴 곳은 빼고 이동
+  function navMove(d) {
+    if (dTimer) renderDiffNow();
+    const act = activeIdx();
+    if (!act.length) return;
+    const pos = act.indexOf(navIdx);
+    navIdx = act[pos < 0 ? (d > 0 ? 0 : act.length - 1) : (pos + d + act.length) % act.length];
+    updateNav(true);
+  }
+
+  const stale = () => !last || $('orig').value !== last.a || $('input').value !== last.b;
+  function recalcNotice() {
+    renderDiffNow();
+    toast('info', '내용이 바뀌어서 차이를 다시 계산했어요. 한 번 더 눌러주세요');
+  }
+
+  // 편집칸(과 필요하면 비교 내용)을 바꾸고 화면 위치는 유지한 채 다시 계산
+  function commitEdit(newOrig, newInput, keep) {
+    histPush();
+    $('orig').value = newOrig;
+    histPush();
+    if (newInput !== undefined) $('input').value = newInput;
+    const st = $('dbody').scrollTop;
+    updateDiff(true);
+    const act = activeIdx();
+    navIdx = keep >= 0 && act.length ? act.find((i) => i >= keep) ?? act[act.length - 1] : -1;
+    updateNav(false);
+    $('dbody').scrollTop = st;
+    wsSchedule();
+  }
+
+  // 비교 내용의 바뀐 부분을 편집칸에 반영 (↶ 로 되돌릴 수 있음)
+  function applyHunks(idxs) {
+    if (stale()) { recalcNotice(); return; }
+    const hs = idxs.map((i) => last.hunks[i]).filter(Boolean).sort((x, y) => y.s - x.s);
+    if (!hs.length) return;
+    let t = last.a;
+    hs.forEach((h) => { t = t.slice(0, h.s) + h.nw + t.slice(h.e); });
+    commitEdit(t, undefined, idxs.length === 1 ? idxs[0] : -1);
+    if (idxs.length > 1) toast('success', `${hs.length}곳을 모두 적용했어요 (↶ 로 되돌릴 수 있어요)`);
+  }
+
+  // 수정: 초록 박스 자리에 입력칸을 열고, 고친 내용으로 적용
+  function openHunkEdit(i) {
+    if (stale()) { recalcNotice(); return; }
+    if ($('result').querySelector(`.${ID}-hunk.editing`)) renderDiffNow(); // 다른 곳 수정 중이면 닫기
+    const h = last.hunks[i];
+    const el = $('result').querySelector(`.${ID}-hunk[data-h="${i}"]`);
+    if (!h || !el) return;
+    el.classList.add('editing');
+    el.querySelector(`.${ID}-newbox`)?.remove();
+    const box = D.createElement('div');
+    box.className = `${ID}-hedit`;
+    box.innerHTML = `<textarea class="text_pole" spellcheck="false"></textarea>
+      <div class="${ID}-row"><button class="${ID}-btn menu_button sm" data-act="cancel">취소</button>
+      <button class="${ID}-btn menu_button sm" data-act="ok">이대로 적용</button></div>`;
+    el.appendChild(box);
+    const ta = box.querySelector('textarea');
+    ta.value = disp(h.nw);
+    ta.focus();
+    box.querySelector('[data-act="cancel"]').onclick = () => renderDiffNow();
+    box.querySelector('[data-act="ok"]').onclick = () => {
+      if (stale()) { recalcNotice(); return; }
+      // 앞뒤 줄바꿈은 원래 모양 그대로 두고 가운데만 고친 내용으로
+      const lead = h.nw.match(/^\n*/)[0], trail = h.nw.slice(lead.length).match(/\n*$/)[0];
+      const rep = lead + ta.value + trail;
+      const a = last.a, b = last.b;
+      // 비교 내용도 같은 자리를 고친 내용으로 맞춰서, 적용한 곳이 다시 '다른 곳'으로 뜨지 않게
+      commitEdit(a.slice(0, h.s) + rep + a.slice(h.e), b.slice(0, h.bs) + rep + b.slice(h.be), i);
+      toast('success', '고친 내용으로 적용했어요 (비교 내용도 같이 맞췄어요)');
+    };
+  }
+
+  function toggleSkip(i) {
+    if (!last || !last.hunks[i]) return;
+    const k = hunkKey(last.hunks[i]);
+    if (skipped.has(k)) skipped.delete(k); else skipped.add(k);
+    const st = $('dbody').scrollTop;
+    if (navIdx === i) navIdx = -1;
+    renderDiffNow();
+    $('dbody').scrollTop = st;
+    wsSchedule();
+  }
+
+  function computeExtract(a, b) {
+    const { added, removed } = last && last.a === a && last.b === b ? last : computeHunks(a, b);
+    const w = unitWord();
+    let text = '';
+    if (added.length) text += `[변경/추가된 ${w}]\n` + added.join('\n');
+    if (removed.length) text += (text ? '\n\n' : '') + `[삭제된 ${w}]\n` + removed.join('\n');
+    if (!text) text = `(바뀐 ${w}이 없어요)`;
+    return { added, removed, text };
+  }
+
+  function renderExtract() {
+    const { added, removed } = computeExtract($('orig').value, $('input').value);
+    const w = unitWord();
+    let html = '';
+    if (added.length) {
+      html += `<div class="${ID}-exh">변경/추가된 ${w}</div>` +
+        added.map((s) => `<div class="${ID}-exs"><mark class="${ID}-grn">${esc(s)}</mark></div>`).join('');
+    }
+    if (removed.length) {
+      html += `<div class="${ID}-exh">삭제된 ${w}</div>` +
+        removed.map((s) => `<div class="${ID}-exs"><mark class="${ID}-del">${esc(s)}</mark></div>`).join('');
+    }
+    $('exbox').innerHTML = html || `(바뀐 ${w}이 없어요)`;
+  }
+
+  /* ---------- 복사 ---------- */
+  async function copyText(text, html) {
+    try {
+      if (html && P.ClipboardItem && P.navigator.clipboard?.write) {
+        await P.navigator.clipboard.write([new P.ClipboardItem({
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+          'text/html': new Blob([html], { type: 'text/html' }),
+        })]);
+        return true;
+      }
+      await P.navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {
+      const t = D.createElement('textarea');
+      t.value = text;
+      t.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+      D.body.appendChild(t);
+      t.select();
+      let ok = false;
+      try { ok = D.execCommand('copy'); } catch (_) { /* 무시 */ }
+      t.remove();
+      return ok;
+    }
+  }
+
+  function getCopyPayload(key) {
+    const orig = $('orig').value, input = $('input').value;
+    if (key === 'orig') return { text: orig };
+    if (key === 'input') return { text: input };
+    if (key === 'extract') return { text: computeExtract(orig, input).text };
+    // 차이 표시: 화면과 같은 모양. 텍스트는 "- 바뀌기 전" / "+ 바뀐 후" 줄, 서식 붙여넣기에서는 색 유지
+    const { hunks } = computeHunks(orig, input);
+    const prefix = (s, p) => s.split('\n').map((l) => p + l).join('\n');
+    const lines = [];
+    let html = '<div style="white-space:pre-wrap">', cur = 0;
+    const eq = (s) => { const t = disp(s); if (t) { lines.push(t); html += `<div>${esc(t)}</div>`; } };
+    hunks.forEach((h) => {
+      eq(orig.slice(cur, h.s));
+      const o = disp(h.old), n = disp(h.nw);
+      if (h.dels) { lines.push(prefix(o, '- ')); html += `<div style="background:rgba(255,99,99,.2);text-decoration:line-through">${esc(o)}</div>`; }
+      if (h.adds) { lines.push(prefix(n, '+ ')); html += `<div style="background:rgba(76,175,80,.3)">${esc(n)}</div>`; }
+      cur = h.e;
+    });
+    eq(orig.slice(cur));
+    return { text: lines.join('\n'), html: html + '</div>' };
+  }
+
+  panel.querySelectorAll(`.${ID}-copy`).forEach((btn) => {
+    btn.onclick = async () => {
+      const { text, html } = getCopyPayload(btn.dataset.copy);
+      const ok = await copyText(text, html);
+      btn.innerHTML = ok ? '<i class="fa-solid fa-check"></i>' : '<i class="fa-solid fa-xmark"></i>';
+      setTimeout(() => { btn.innerHTML = '<i class="fa-regular fa-copy"></i>'; }, 1000);
+    };
+  });
+
+  /* ---------- 이벤트 ---------- */
+  const closePanel = () => { closeModal(); saveWorkspace(); panel.classList.remove('open'); };
+
+  fab.onclick = async () => {
+    applyTheme();
+    renderOptButtons();
+    panel.classList.add('open');
+    await bigLoaded; // 보관해 둔 작업 내용 읽기가 끝난 뒤에
+    await refreshAll(false); // 열 때마다 최신 프리셋 내용으로
+  };
+  $('close1').onclick = closePanel;
+  $('close2').onclick = closePanel;
+  $('refresh').onclick = () => refreshAll(true);
+  $('clean').onclick = openCleanup;
+  $('sel').onchange = () => { $('list').textContent = '불러오는 중…'; loadPresetPrompts(); };
+  panel.querySelectorAll('[data-filter]').forEach((b) => {
+    b.onclick = () => { opt.filter = b.dataset.filter; saveOpt(); renderList(); };
+  });
+  $('back').onclick = backToList;
+  $('compare').onclick = () => { setCompare(!$('cmp').classList.contains('open')); wsSchedule(); };
+  $('save').onclick = doSave;
+  $('undo').onclick = () => histMove(-1);
+  $('redo').onclick = () => histMove(1);
+  $('extract').onclick = () => {
+    const open = $('exwrap').classList.toggle('open');
+    $('extract').classList.toggle('on', open);
+    if (open) renderExtract();
+    wsSchedule();
+  };
+  panel.querySelectorAll('[data-unit]').forEach((b) => {
+    b.onclick = () => { opt.unit = b.dataset.unit; saveOpt(); renderOptButtons(); navIdx = -1; updateDiff(true); };
+  });
+  $('ws').onclick = () => { opt.ignoreWs = !opt.ignoreWs; saveOpt(); renderOptButtons(); navIdx = -1; updateDiff(true); };
+  $('prev').onclick = () => navMove(-1);
+  $('next').onclick = () => navMove(1);
+  $('applyall').onclick = () => { if (last) applyHunks(activeIdx()); };
+  $('foldopt').onclick = () => { opt.fold = !opt.fold; saveOpt(); renderOptButtons(); updateDiff(true); };
+  $('result').addEventListener('click', (e) => {
+    const b = e.target.closest(`.${ID}-apply, .${ID}-hed, .${ID}-hskip, .${ID}-skipline`);
+    if (!b) return;
+    const i = Number(b.closest(`[data-h]`).dataset.h);
+    if (b.classList.contains(`${ID}-apply`)) applyHunks([i]);
+    else if (b.classList.contains(`${ID}-hed`)) openHunkEdit(i);
+    else toggleSkip(i);
+  });
+  // 접힌 부분 펼치기 (비교 화면, 저장 확인, 이력 미리보기 모두)
+  panel.addEventListener('click', (e) => {
+    const bar = e.target.closest(`.${ID}-foldbar`);
+    if (bar) bar.parentElement.classList.add('open');
+  });
+
+  // 색칠된 부분 누르기 → 같은 변경의 반대쪽(추가될 자리, 빠진 자리, 옮겨진 원래/새 위치)을 함께 표시
+  panel.addEventListener('click', (e) => {
+    if (e.target.closest(`.${ID}-hbtns, .${ID}-hedit`)) return;
+    const t = e.target.closest('mark[data-g]');
+    const was = !!t && t.classList.contains('act');
+    panel.querySelectorAll(`.${ID}-hunk .act`).forEach((el) => el.classList.remove('act'));
+    const hunk = t && t.closest(`.${ID}-hunk`);
+    if (!hunk || was) return;
+    const box = t.closest(`.${ID}-old, .${ID}-newbox`);
+    const els = hunk.querySelectorAll(`[data-g="${t.dataset.g}"]`);
+    els.forEach((el) => el.classList.add('act'));
+    const other = Array.from(els).find((el) => el.closest(`.${ID}-old, .${ID}-newbox`) !== box);
+    other?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+
+  $('orig').addEventListener('input', () => { histSchedule(); wsSchedule(); updateDiff(); });
+  $('input').addEventListener('input', () => { wsSchedule(); updateDiff(); });
+
+  $('hist').onclick = openHistory;
+  $('pick').onclick = openPicker;
+  $('ofile').onclick = () => openFile('orig');
+  $('ifile').onclick = () => openFile('input');
+  $('dl').onclick = downloadOrig;
+  $('clear').onclick = () => {
+    $('input').value = '';
+    setSrc(null);
+    wsSchedule();
+    updateDiff(true);
+  };
+  $('oclear').onclick = () => {
+    histPush();
+    $('orig').value = '';
+    ofile = null;
+    renderTitle();
+    histPush();
+    wsSchedule();
+    updateDiff(true);
+  };
+  $('search').addEventListener('input', renderList);
+  async function pasteInto(which) {
+    try {
+      const t = await P.navigator.clipboard.readText();
+      if (which === 'orig') { histPush(); $('orig').value = t; histPush(); }
+      else { $('input').value = t; setSrc(null); }
+      wsSchedule();
+      updateDiff(true);
+    } catch (e) {
+      toast('warning', '클립보드를 읽지 못했어요. 입력칸을 길게 눌러 붙여넣어 주세요');
+    }
+  }
+  $('paste').onclick = () => pasteInto('input');
+  $('opaste').onclick = () => pasteInto('orig');
+
+  // 단축키: Esc 뒤로/닫기, Ctrl+S 저장, 편집칸 Ctrl+Z/Y, 줄 단위 모드에서 Tab 들여쓰기
+  const onKey = (e) => {
+    if (!panel.classList.contains('open')) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const k = (e.key || '').toLowerCase();
+    const detail = panel.dataset.view === 'detail';
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (modalOpen()) closeModal();
+      else if (e.target.closest?.(`.${ID}-hedit`)) renderDiffNow(); // 바뀐 곳 수정 취소
+      else if (detail) backToList();
+      else closePanel();
+      return;
+    }
+    if (mod && !e.altKey && k === 's' && detail) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!modalOpen()) doSave();
+      return;
+    }
+    if (e.target === $('orig') && mod && !e.altKey) {
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); histMove(-1); return; }
+      if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); histMove(1); return; }
+    }
+    if (e.key === 'Tab' && !mod && !e.shiftKey && !e.altKey && opt.unit === 'line'
+      && (e.target === $('orig') || e.target === $('input'))) {
+      e.preventDefault();
+      const t = e.target;
+      t.setRangeText('\t', t.selectionStart, t.selectionEnd, 'end');
+      t.dispatchEvent(new P.Event('input', { bubbles: true }));
+    }
+  };
+  D.addEventListener('keydown', onKey, true);
+
+  // 스크립트 해제 시 정리 (대기 중인 작업 내용도 저장)
+  const cleanup = () => {
+    try { saveWorkspace(); } catch (e) { /* 무시 */ }
+    clearTimeout(wsTimer);
+    if (metaTimer) { clearTimeout(metaTimer); if (useIdb) idbRun('readwrite', (st) => st.put(meta, META_K)).catch(() => { /* 무시 */ }); }
+    clearTimeout(hTimer);
+    clearTimeout(dTimer);
+    if (mountIv) clearInterval(mountIv);
+    D.removeEventListener('keydown', onKey, true);
+    fab.remove();
+    panel.remove();
+    style.remove();
+    if (P.__pdiffCleanup === cleanup) delete P.__pdiffCleanup;
+  };
+  P.__pdiffCleanup = cleanup;
+  window.addEventListener('pagehide', cleanup);
+
+  renderOptButtons();
+})();
