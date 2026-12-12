@@ -329,6 +329,63 @@ async function scenario(browser, name, fn, opts) {
     }), Date.now() - 40 * 864e5),
   });
 
+  await scenario(browser, 'find & replace (whitespace-tolerant), list search', async (pg) => {
+    await pg.open();
+    await pg.fill('#pdiff-search', 'return   1;');
+    const ls = await pg.$$eval('#pdiff-list .pdiff-item', (e) => e.map((x) => x.textContent));
+    check('list search ignores extra spaces', ls.length === 1 && ls[0].startsWith('Code'), ls);
+    await pg.fill('#pdiff-search', '');
+    await pg.click('.pdiff-item:nth-child(4)');
+    await pg.waitForTimeout(150);
+    const text = Array.from({ length: 60 }, (_, i) => `line ${i}`).join('\n') + '\n.qr--buttons {\n    height: 33px !important;\n}\nfoo FOO foo\n';
+    await pg.fill('#pdiff-orig', text);
+    await pg.click('#pdiff-findbtn');
+    check('find bar opens', await pg.isVisible('#pdiff-fq'));
+    // multi-line paste becomes one line, whitespace/newlines ignored when matching
+    await pg.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', '.qr--buttons {\n    height: 33px');
+      document.getElementById('pdiff-fq').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    await pg.waitForTimeout(50);
+    check('pasted query flattened', (await pg.val('#pdiff-fq')) === '.qr--buttons { height: 33px');
+    check('multi-line match found', (await pg.textContent('#pdiff-fcnt')) === '1/1');
+    const sel = await pg.evaluate(() => { const t = document.getElementById('pdiff-orig'); return [t.value.slice(t.selectionStart, t.selectionEnd), t.scrollTop > 0]; });
+    check('match selected and scrolled into view', sel[0] === '.qr--buttons {\n    height: 33px' && sel[1], sel);
+    check('highlight layer marks match', (await pg.$$eval('#pdiff-hl-orig mark.cur', (e) => e.length)) === 1);
+    // case-insensitive by default, Aa toggles
+    await pg.fill('#pdiff-fq', 'foo');
+    check('case-insensitive count', (await pg.textContent('#pdiff-fcnt')).endsWith('/3'));
+    await pg.click('#pdiff-fcase');
+    check('case-sensitive count', (await pg.textContent('#pdiff-fcnt')).endsWith('/2'));
+    await pg.keyboard.press('Enter');
+    check('enter moves to next', (await pg.textContent('#pdiff-fcnt')) === '2/2');
+    // replace one, replace all, undo
+    await pg.click('#pdiff-frtog');
+    await pg.fill('#pdiff-fr', 'bar');
+    await pg.click('#pdiff-frep');
+    await pg.waitForTimeout(50);
+    check('replace one', (await pg.val('#pdiff-orig')).endsWith('foo FOO bar\n'));
+    await pg.click('#pdiff-fcase');
+    await pg.click('#pdiff-frall');
+    await pg.waitForTimeout(50);
+    check('replace all', (await pg.val('#pdiff-orig')).endsWith('bar bar bar\n') && (await pg.textContent('#pdiff-fcnt')) === '없음');
+    await pg.click('#pdiff-undo');
+    check('undo restores before replace all', (await pg.val('#pdiff-orig')).endsWith('foo FOO bar\n'));
+    // compare box can be searched too
+    await pg.click('#pdiff-compare');
+    await pg.fill('#pdiff-input', 'alpha beta\nalpha');
+    await pg.fill('#pdiff-fq', 'alpha');
+    check('search follows focused compare box', (await pg.textContent('#pdiff-fcnt')) === '1/2');
+    await pg.keyboard.press('Escape');
+    check('esc closes find bar only', !(await pg.isVisible('#pdiff-fq')) && (await pg.evaluate(() => document.getElementById('pdiff-panel').dataset.view)) === 'detail');
+    check('highlight layer removed', (await pg.$$eval('.pdiff-hl.open', (e) => e.length)) === 0);
+    await pg.focus('#pdiff-orig');
+    await pg.keyboard.press('Control+f');
+    check('ctrl+f opens', await pg.isVisible('#pdiff-fq'));
+    await pg.screenshot({ path: path.join(os.tmpdir(), 'pdiff-find.png') });
+  });
+
   await browser.close();
   fs.rmSync(TMP, { recursive: true, force: true });
   console.log(`\n${passed} passed, ${failed} failed`);

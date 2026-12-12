@@ -8,7 +8,8 @@
 //     - [비교]: 입력한 내용과 다른 부분 표시, 바뀐 곳마다 [적용] / [수정](고쳐서 적용) / [건너뛰기], [모두 적용], ◀ ▶ 로 이동
 //       색칠된 부분을 누르면 반대쪽 위치 표시, 바뀌지 않은 긴 부분은 접어서 표시
 //       문장 단위 / 줄 단위(코드) 전환, 공백 무시 옵션, 바뀐 문장(줄)만 추출
-//  단축키: Ctrl+S 저장, Esc 뒤로/닫기, 편집칸에서 Ctrl+Z / Ctrl+Y, 줄 단위 모드에서 Tab 들여쓰기
+//  🔍 찾기·바꾸기: 편집칸/비교 칸에서 찾기, 하나씩 또는 모두 바꾸기 (띄어쓰기·줄바꿈 차이는 무시하고 찾음)
+//  단축키: Ctrl+F 찾기, Ctrl+S 저장, Esc 뒤로/닫기, 편집칸에서 Ctrl+Z / Ctrl+Y, 줄 단위 모드에서 Tab 들여쓰기
 
 (() => {
   const P = window.parent;
@@ -98,6 +99,26 @@
   #${ID}-ititle{display:none;margin-bottom:0}
   #${ID}-ititle.open{display:block}
   .${ID}-row.nowrap{flex-wrap:nowrap}
+
+  /* 찾기·바꾸기 */
+  #${ID}-find{display:none;flex-direction:column;gap:6px;padding:6px;border-radius:8px;
+    border:1px solid var(--pd-bd,var(--SmartThemeBorderColor,#666));background:var(--pd-bg,rgba(128,128,128,.07))}
+  #${ID}-find.open{display:flex}
+  #${ID}-frow{display:none}
+  #${ID}-find.rep #${ID}-frow{display:flex}
+  #${ID}-fq,#${ID}-fr{flex:1 1 0;min-width:0;font-size:13px!important;height:auto!important;margin:0!important;padding:5px 6px}
+  #${ID}-fcnt{flex:0 0 auto;font-size:11px;opacity:.8;min-width:3.2em;text-align:center;white-space:nowrap}
+  #${ID}-fcnt.none{color:#e57373;opacity:1}
+  #${ID}-find .${ID}-btn.sm{padding:3px 7px!important}
+  .${ID}-hl{position:absolute;z-index:0;overflow:hidden;pointer-events:none;color:transparent;display:none;
+    white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box}
+  .${ID}-hl.open{display:block}
+  .${ID}-hl mark{color:transparent;padding:0;margin:0;border-radius:2px;
+    background:color-mix(in srgb,var(--SmartThemeQuoteColor,#4caf50) 35%,transparent)}
+  .${ID}-hl mark.cur{background:color-mix(in srgb,var(--SmartThemeQuoteColor,#4caf50) 75%,transparent);
+    outline:2px solid var(--SmartThemeQuoteColor,#4caf50)}
+  textarea.${ID}-hlon{position:relative;z-index:1;background:transparent!important;background-color:transparent!important;
+    box-shadow:0 0 0 2px color-mix(in srgb,var(--SmartThemeQuoteColor,#4caf50) 60%,transparent)}
   .${ID}-lhead.top{align-items:flex-start}
   .${ID}-lhead.top{margin-bottom:2px}
   .${ID}-lhead.top>div:first-child{flex:1 1 auto;min-width:0}
@@ -340,6 +361,7 @@
         <button class="${ID}-btn menu_button" id="${ID}-undo" title="되돌리기 (Ctrl+Z)"><i class="fa-solid fa-rotate-left"></i></button>
         <button class="${ID}-btn menu_button" id="${ID}-redo" title="다시 실행 (Ctrl+Y)"><i class="fa-solid fa-rotate-right"></i></button>
         <button class="${ID}-btn menu_button ${ID}-tonly" id="${ID}-hist" title="저장 이력"><i class="fa-solid fa-clock-rotate-left"></i></button>
+        <button class="${ID}-btn menu_button" id="${ID}-findbtn" title="찾기·바꾸기 (Ctrl+F)"><i class="fa-solid fa-magnifying-glass"></i></button>
         <span class="${ID}-spacer"></span>
         <button class="${ID}-btn menu_button" id="${ID}-close2">✕</button>
       </div>
@@ -348,6 +370,22 @@
         <button class="${ID}-btn menu_button ${ID}-tonly" id="${ID}-save" title="저장 (Ctrl+S)">저장</button>
         <button class="${ID}-btn menu_button ${ID}-sonly" id="${ID}-ofile" title="파일을 열어서 위 칸에 불러오기"><i class="fa-solid fa-folder-open"></i> 파일 열기</button>
         <button class="${ID}-btn menu_button" id="${ID}-dl" title="위 칸 내용을 파일로 내려받기"><i class="fa-solid fa-download"></i> 다운로드</button>
+      </div>
+      <div id="${ID}-find">
+        <div class="${ID}-row nowrap">
+          <input id="${ID}-fq" class="text_pole" type="search" placeholder="찾기 (띄어쓰기·줄바꿈 무시)" enterkeyhint="search" autocomplete="off">
+          <span id="${ID}-fcnt"></span>
+          <button class="${ID}-btn menu_button sm" id="${ID}-fprev" title="이전 (Shift+Enter)">◀</button>
+          <button class="${ID}-btn menu_button sm" id="${ID}-fnext" title="다음 (Enter)">▶</button>
+          <button class="${ID}-btn menu_button sm" id="${ID}-fcase" title="대소문자 구분">Aa</button>
+          <button class="${ID}-btn menu_button sm" id="${ID}-frtog" title="바꾸기 열기"><i class="fa-solid fa-right-left"></i></button>
+          <button class="${ID}-btn menu_button sm" id="${ID}-fclose" title="찾기 닫기 (Esc)">✕</button>
+        </div>
+        <div class="${ID}-row nowrap" id="${ID}-frow">
+          <input id="${ID}-fr" class="text_pole" type="text" placeholder="바꿀 내용" autocomplete="off">
+          <button class="${ID}-btn menu_button sm" id="${ID}-frep" title="지금 찾은 곳 하나만 바꾸기">바꾸기</button>
+          <button class="${ID}-btn menu_button sm" id="${ID}-frall" title="찾은 곳 모두 바꾸기">모두</button>
+        </div>
       </div>
       <div id="${ID}-dbody">
         <div id="${ID}-title"></div>
@@ -869,11 +907,20 @@
     panel.querySelectorAll('[data-filter]').forEach((b) => b.classList.toggle('on', b.dataset.filter === opt.filter));
   }
 
+  // 띄어쓰기·줄바꿈 차이를 무시하고 찾는 정규식 ("a  b" 는 "a b", "a\n  b" 와도 맞음)
+  const reEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function findRe(q, caseSens, global = false) {
+    const words = String(q || '').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return null;
+    return new RegExp(words.map(reEsc).join('\\s+'), (global ? 'g' : '') + (caseSens ? '' : 'i'));
+  }
+
   function renderList() {
     renderFilters();
     const list = $('list');
     list.innerHTML = '';
     const q = ($('search').value || '').trim().toLowerCase();
+    const qRe = findRe(q, false);
 
     if (opt.filter === 'all' && !q) {
       const el = D.createElement('div');
@@ -885,7 +932,7 @@
 
     let shown = 0;
     prompts.forEach((p, idx) => {
-      if (q && !`${p.name || ''}\n${p.content || ''}`.toLowerCase().includes(q)) return;
+      if (qRe && !qRe.test(`${p.name || ''}\n${p.content || ''}`)) return;
       const marker = isMarker(p), un = unused.has(p), draft = !marker && hasDraft(p);
       if (opt.filter === 'on' && !(p.enabled && !un)) return;
       if (opt.filter === 'draft' && !draft) return;
@@ -1380,6 +1427,7 @@
   }
 
   async function openDetail(p) {
+    findClose();
     await bigLoad(LSK + wsKeyOf(p)); // 이 토글의 보관 내용만 읽기
     current = p;
     const scratch = isScratch(p);
@@ -1421,6 +1469,7 @@
 
   function backToList() {
     closeModal();
+    findClose();
     saveWorkspace(); // 수정 중인 내용은 그대로 보존
     current = null;
     setCompare(false);
@@ -1450,6 +1499,7 @@
   // 입력 중에는 잠깐 기다렸다가 다시 계산 (긴 글에서 끊김 방지)
   function updateDiff(now = false) {
     updateCounts();
+    if (fState.open) findSchedule();
     clearTimeout(dTimer);
     if (now) renderDiffNow(); else dTimer = setTimeout(renderDiffNow, 250);
   }
@@ -1711,6 +1761,223 @@
     other?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
 
+  /* ---------- 찾기·바꾸기 ---------- */
+  // 편집칸(또는 비교 칸) 뒤에 같은 모양의 층을 깔고, 찾은 곳만 칠해서 글자 아래로 비쳐 보이게 해요.
+  const fState = { open: false, key: 'orig', caseSens: false, matches: [], cur: -1, timer: null, ro: null };
+  const fTa = () => $(fState.key);
+  const cmpOpen = () => $('cmp').classList.contains('open');
+  ['orig', 'input'].forEach((k) => {
+    const ta = $(k);
+    const hl = D.createElement('div');
+    hl.className = `${ID}-hl`;
+    hl.id = `${ID}-hl-${k}`;
+    hl.innerHTML = '<div></div>';
+    ta.before(hl);
+    ta.addEventListener('scroll', () => { hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; });
+    ta.addEventListener('focus', () => {
+      if (!fState.open || fState.key === k) return;
+      setFindTarget(k);
+      findRun(false);
+    });
+  });
+  function hlSync() {
+    const ta = fTa(), hl = $(`hl-${fState.key}`);
+    if (!ta.classList.contains(`${ID}-hlon`)) {
+      hl.style.backgroundColor = P.getComputedStyle(ta).backgroundColor; // 투명하게 바꾸기 전 배경색
+    }
+    const cs = P.getComputedStyle(ta);
+    ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize', 'textIndent',
+      'textTransform', 'wordBreak', 'paddingTop', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth',
+      'borderBottomWidth', 'borderLeftWidth', 'borderRadius'].forEach((n) => { hl.style[n] = cs[n]; });
+    hl.style.borderStyle = 'solid';
+    hl.style.borderColor = 'transparent';
+    const bw = parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+    const sb = Math.max(0, ta.offsetWidth - ta.clientWidth - bw); // 편집칸 스크롤바 너비만큼 줄 폭 맞추기
+    hl.style.paddingRight = `${parseFloat(cs.paddingRight) + sb}px`;
+    hl.style.left = `${ta.offsetLeft}px`;
+    hl.style.top = `${ta.offsetTop}px`;
+    hl.style.width = `${ta.offsetWidth}px`;
+    hl.style.height = `${ta.offsetHeight}px`;
+    ta.classList.add(`${ID}-hlon`);
+    hl.classList.add('open');
+  }
+  function hlHide(k) {
+    $(k).classList.remove(`${ID}-hlon`);
+    const hl = $(`hl-${k}`);
+    hl.classList.remove('open');
+    hl.firstChild.textContent = '';
+  }
+  function setFindTarget(k) {
+    if (fState.key !== k) hlHide(fState.key);
+    fState.key = k;
+    fState.cur = -1;
+    fState.ro?.disconnect();
+    if (P.ResizeObserver) {
+      fState.ro = fState.ro || new P.ResizeObserver(() => { if (fState.open) { hlSync(); $(`hl-${fState.key}`).scrollTop = fTa().scrollTop; } });
+      fState.ro.observe($(k));
+    }
+  }
+  const MARK_WINDOW = 1500; // 찾은 곳이 아주 많으면 지금 위치 근처만 칠해요
+  function hlRender() {
+    const ta = fTa(), hl = $(`hl-${fState.key}`), v = ta.value, m = fState.matches;
+    hlSync();
+    const from = Math.max(0, fState.cur - MARK_WINDOW), to = Math.min(m.length, Math.max(fState.cur, 0) + MARK_WINDOW);
+    let html = '', at = 0;
+    for (let i = from; i < to; i++) {
+      const [a, b] = m[i];
+      html += esc(v.slice(at, a)) + `<mark${i === fState.cur ? ' class="cur"' : ''}>${esc(v.slice(a, b))}</mark>`;
+      at = b;
+    }
+    hl.firstChild.innerHTML = html + esc(v.slice(at)) + ' '; // 끝 줄바꿈도 같은 높이가 되게
+    hl.scrollTop = ta.scrollTop;
+    hl.scrollLeft = ta.scrollLeft;
+  }
+  function findCount() {
+    const el = $('fcnt'), n = fState.matches.length, q = $('fq').value.trim();
+    el.textContent = !q ? '' : n ? `${fState.cur + 1}/${n}` : '없음';
+    el.classList.toggle('none', !!q && !n);
+    ['fprev', 'fnext', 'frep', 'frall'].forEach((b) => { $(b).disabled = !n; });
+  }
+  // 지금 찾은 곳이 보이게 편집칸과 화면을 스크롤
+  function findReveal() {
+    const ta = fTa(), hl = $(`hl-${fState.key}`), mk = hl.querySelector('mark.cur');
+    if (!mk) return;
+    const [a, b] = fState.matches[fState.cur];
+    try { ta.setSelectionRange(a, b); } catch (e) { /* 무시 */ }
+    const top = mk.offsetTop - parseFloat(hl.style.paddingTop || 0);
+    if (top < ta.scrollTop || top + mk.offsetHeight > ta.scrollTop + ta.clientHeight) {
+      ta.scrollTop = Math.max(0, top - ta.clientHeight / 3);
+    }
+    hl.scrollTop = ta.scrollTop;
+    const body = $('dbody'), r = mk.getBoundingClientRect(), br = body.getBoundingClientRect();
+    if (r.top < br.top + 8 || r.bottom > br.bottom - 8) body.scrollTop += r.top - br.top - br.height / 3;
+  }
+  // reveal: 찾은 곳으로 이동할지 (글을 고치는 중에는 화면을 움직이지 않아요)
+  function findRun(reveal = true, from) {
+    clearTimeout(fState.timer);
+    if (!fState.open) return;
+    if (fState.key === 'input' && !cmpOpen()) setFindTarget('orig');
+    const ta = fTa(), v = ta.value, re = findRe($('fq').value, fState.caseSens, true);
+    const prev = fState.matches[fState.cur];
+    const m = [];
+    if (re) {
+      let x;
+      while ((x = re.exec(v)) && m.length < 20000) {
+        if (!x[0]) { re.lastIndex++; continue; }
+        m.push([x.index, x.index + x[0].length]);
+      }
+    }
+    fState.matches = m;
+    const pos = from ?? (prev ? prev[0] : ta.selectionStart || 0);
+    fState.cur = m.length ? Math.max(0, m.findIndex(([a]) => a >= pos)) : -1;
+    if (m.length && m[fState.cur][0] < pos && from !== undefined) fState.cur = 0;
+    hlRender();
+    findCount();
+    if (reveal) findReveal();
+  }
+  const findSchedule = () => { clearTimeout(fState.timer); fState.timer = setTimeout(() => findRun(false), 200); };
+  function findMove(d) {
+    findRun(false);
+    const n = fState.matches.length;
+    if (!n) return;
+    fState.cur = (fState.cur + d + n) % n;
+    hlRender();
+    findCount();
+    findReveal();
+  }
+  function findOpen(withReplace) {
+    if (panel.dataset.view !== 'detail') return;
+    const act = D.activeElement;
+    const k = act === $('input') && cmpOpen() ? 'input' : act === $('orig') ? 'orig' : (fState.open ? fState.key : 'orig');
+    // 편집칸에서 고른 글자가 있으면 그걸로 찾기
+    if (act === $('orig') || act === $('input')) {
+      const sel = act.value.slice(act.selectionStart, act.selectionEnd);
+      if (sel && sel.length <= 200 && !sel.includes('\n')) $('fq').value = sel;
+    }
+    setFindTarget(k);
+    fState.open = true;
+    $('find').classList.add('open');
+    $('findbtn').classList.add('on');
+    if (withReplace) $('find').classList.add('rep');
+    $('frtog').classList.toggle('on', $('find').classList.contains('rep'));
+    $('fq').focus();
+    $('fq').select();
+    findRun(true);
+  }
+  function findClose() {
+    if (!fState.open) return;
+    fState.open = false;
+    clearTimeout(fState.timer);
+    fState.ro?.disconnect();
+    hlHide('orig');
+    hlHide('input');
+    $('find').classList.remove('open');
+    $('findbtn').classList.remove('on');
+    fState.matches = [];
+    fState.cur = -1;
+  }
+  // 편집칸 내용을 바꾸고 기존 흐름(되돌리기 기록, 보관, 비교 다시 계산)에 태우기
+  function findApply(text) {
+    const k = fState.key;
+    if (k === 'orig') { histPush(); $('orig').value = text; histPush(); }
+    else $('input').value = text;
+    wsSchedule();
+    updateDiff();
+  }
+  function findReplace() {
+    findRun(false);
+    const m = fState.matches[fState.cur];
+    if (!m) return;
+    const v = fTa().value, r = $('fr').value;
+    findApply(v.slice(0, m[0]) + r + v.slice(m[1]));
+    findRun(true, m[0] + r.length);
+  }
+  function findReplaceAll() {
+    findRun(false);
+    const n = fState.matches.length;
+    if (!n) return;
+    const r = $('fr').value, v = fTa().value;
+    let out = '', at = 0;
+    fState.matches.forEach(([a, b]) => { out += v.slice(at, a) + r; at = b; });
+    findApply(out + v.slice(at));
+    findRun(false, 0);
+    toast('success', `${n}곳을 바꿨어요${fState.key === 'orig' ? ' (↶ 로 되돌릴 수 있어요)' : ''}`);
+  }
+  // 찾기 막대의 버튼을 눌러도 입력칸 포커스(휴대폰 키보드)가 그대로 남게
+  $('find').addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+  $('findbtn').onclick = () => (fState.open ? findClose() : findOpen(false));
+  $('fclose').onclick = findClose;
+  $('fprev').onclick = () => findMove(-1);
+  $('fnext').onclick = () => findMove(1);
+  $('frep').onclick = findReplace;
+  $('frall').onclick = findReplaceAll;
+  $('fcase').onclick = () => {
+    fState.caseSens = !fState.caseSens;
+    $('fcase').classList.toggle('on', fState.caseSens);
+    findRun(true);
+  };
+  $('frtog').onclick = () => {
+    const on = $('find').classList.toggle('rep');
+    $('frtog').classList.toggle('on', on);
+    if (on) $('fr').focus();
+  };
+  $('fq').addEventListener('input', () => { fState.cur = -1; findRun(true, fTa().selectionStart || 0); });
+  $('fq').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); findMove(e.shiftKey ? -1 : 1); }
+  });
+  $('fr').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); findReplace(); }
+  });
+  // 여러 줄을 복사해서 붙여넣어도 한 줄로 (어차피 띄어쓰기·줄바꿈은 무시하고 찾아요)
+  $('fq').addEventListener('paste', (e) => {
+    const t = e.clipboardData?.getData('text') || '';
+    if (!/[\r\n]/.test(t)) return;
+    e.preventDefault();
+    const el = $('fq');
+    el.setRangeText(t.replace(/\s+/g, ' ').trim(), el.selectionStart, el.selectionEnd, 'end');
+    el.dispatchEvent(new P.Event('input', { bubbles: true }));
+  });
+
   $('orig').addEventListener('input', () => { histSchedule(); wsSchedule(); updateDiff(); });
   $('input').addEventListener('input', () => { wsSchedule(); updateDiff(); });
 
@@ -1760,8 +2027,15 @@
       e.stopPropagation();
       if (modalOpen()) closeModal();
       else if (e.target.closest?.(`.${ID}-hedit`)) renderDiffNow(); // 바뀐 곳 수정 취소
+      else if (fState.open) findClose();
       else if (detail) backToList();
       else closePanel();
+      return;
+    }
+    if (mod && !e.altKey && (k === 'f' || k === 'h') && detail && !modalOpen()) {
+      e.preventDefault();
+      e.stopPropagation();
+      findOpen(k === 'h');
       return;
     }
     if (mod && !e.altKey && k === 's' && detail) {
@@ -1791,6 +2065,8 @@
     if (metaTimer) { clearTimeout(metaTimer); if (useIdb) idbRun('readwrite', (st) => st.put(meta, META_K)).catch(() => { /* 무시 */ }); }
     clearTimeout(hTimer);
     clearTimeout(dTimer);
+    clearTimeout(fState.timer);
+    fState.ro?.disconnect();
     if (mountIv) clearInterval(mountIv);
     D.removeEventListener('keydown', onKey, true);
     fab.remove();
