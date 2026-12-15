@@ -106,7 +106,11 @@
   #${ID}-find.open{display:flex}
   #${ID}-frow{display:none}
   #${ID}-find.rep #${ID}-frow{display:flex}
-  #${ID}-fq,#${ID}-fr{flex:1 1 0;min-width:0;font-size:13px!important;height:auto!important;margin:0!important;padding:5px 6px}
+  #${ID}-fq,#${ID}-fr{flex:1 1 0;min-width:0;font-size:13px!important;margin:0!important;padding:5px 6px}
+  #${ID}-fq{height:auto!important}
+  #${ID}-frow{align-items:flex-start}
+  #${ID}-fr{resize:none;line-height:1.4;min-height:0!important;max-height:7.5em;overflow-y:auto;white-space:pre;overflow-x:auto}
+  #${ID}-panel.mono #${ID}-fr{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4;font-size:12px!important}
   #${ID}-fcnt{flex:0 0 auto;font-size:11px;opacity:.8;min-width:3.2em;text-align:center;white-space:nowrap}
   #${ID}-fcnt.none{color:#e57373;opacity:1}
   #${ID}-find .${ID}-btn.sm{padding:3px 7px!important}
@@ -382,7 +386,7 @@
           <button class="${ID}-btn menu_button sm" id="${ID}-fclose" title="찾기 닫기 (Esc)">✕</button>
         </div>
         <div class="${ID}-row nowrap" id="${ID}-frow">
-          <input id="${ID}-fr" class="text_pole" type="text" placeholder="바꿀 내용" autocomplete="off">
+          <textarea id="${ID}-fr" class="text_pole" rows="1" placeholder="바꿀 내용 (여러 줄 가능)" autocomplete="off" spellcheck="false"></textarea>
           <button class="${ID}-btn menu_button sm" id="${ID}-frep" title="지금 찾은 곳 하나만 바꾸기">바꾸기</button>
           <button class="${ID}-btn menu_button sm" id="${ID}-frall" title="찾은 곳 모두 바꾸기">모두</button>
         </div>
@@ -1898,7 +1902,7 @@
     fState.open = true;
     $('find').classList.add('open');
     $('findbtn').classList.add('on');
-    if (withReplace) $('find').classList.add('rep');
+    if (withReplace) { $('find').classList.add('rep'); frFit(); }
     $('frtog').classList.toggle('on', $('find').classList.contains('rep'));
     $('fq').focus();
     $('fq').select();
@@ -1924,11 +1928,21 @@
     wsSchedule();
     updateDiff();
   }
+  // 찾은 곳이 여러 줄에 걸쳐 있는데 바꿀 내용은 한 줄이면, 찾은 곳의 줄바꿈·들여쓰기를 그대로 살려서 바꿔요.
+  // 예) ".a {⏎    height: 33px" 를 ".a { height: 36px" 로 바꾸면 → ".a {⏎    height: 36px"
+  // 바꿀 내용에 줄바꿈을 직접 넣었으면 적은 그대로 바꿔요.
+  function adaptRep(found, r) {
+    if (!found.includes('\n') || /[\r\n]/.test(r)) return r;
+    const gaps = found.trim().match(/\s+/g) || [];
+    const lead = found.match(/^\s*/)[0], tail = found.match(/\s*$/)[0];
+    let i = 0;
+    return lead + r.trim().replace(/\s+/g, (g) => (i < gaps.length ? gaps[i++] : g)) + tail;
+  }
   function findReplace() {
     findRun(false);
     const m = fState.matches[fState.cur];
     if (!m) return;
-    const v = fTa().value, r = $('fr').value;
+    const v = fTa().value, r = adaptRep(v.slice(m[0], m[1]), $('fr').value);
     findApply(v.slice(0, m[0]) + r + v.slice(m[1]));
     findRun(true, m[0] + r.length);
   }
@@ -1938,7 +1952,7 @@
     if (!n) return;
     const r = $('fr').value, v = fTa().value;
     let out = '', at = 0;
-    fState.matches.forEach(([a, b]) => { out += v.slice(at, a) + r; at = b; });
+    fState.matches.forEach(([a, b]) => { out += v.slice(at, a) + adaptRep(v.slice(a, b), r); at = b; });
     findApply(out + v.slice(at));
     findRun(false, 0);
     toast('success', `${n}곳을 바꿨어요${fState.key === 'orig' ? ' (↶ 로 되돌릴 수 있어요)' : ''}`);
@@ -1959,15 +1973,18 @@
   $('frtog').onclick = () => {
     const on = $('find').classList.toggle('rep');
     $('frtog').classList.toggle('on', on);
-    if (on) $('fr').focus();
+    if (on) { frFit(); $('fr').focus(); }
   };
   $('fq').addEventListener('input', () => { fState.cur = -1; findRun(true, fTa().selectionStart || 0); });
   $('fq').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); findMove(e.shiftKey ? -1 : 1); }
   });
+  // 바꿀 내용 칸: Enter 는 줄바꿈, Ctrl+Enter 는 바꾸기. 내용에 맞춰 칸 높이를 늘려요(최대 5줄)
   $('fr').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); findReplace(); }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); findReplace(); }
   });
+  const frFit = () => { const t = $('fr'); t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; };
+  $('fr').addEventListener('input', frFit);
   // 여러 줄을 복사해서 붙여넣어도 한 줄로 (어차피 띄어쓰기·줄바꿈은 무시하고 찾아요)
   $('fq').addEventListener('paste', (e) => {
     const t = e.clipboardData?.getData('text') || '';

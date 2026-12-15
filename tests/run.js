@@ -372,6 +372,27 @@ async function scenario(browser, name, fn, opts) {
     check('replace all', (await pg.val('#pdiff-orig')).endsWith('bar bar bar\n') && (await pg.textContent('#pdiff-fcnt')) === '없음');
     await pg.click('#pdiff-undo');
     check('undo restores before replace all', (await pg.val('#pdiff-orig')).endsWith('foo FOO bar\n'));
+    // multi-line match + one-line replacement keeps the original line breaks and indentation
+    await pg.fill('#pdiff-fq', '.qr--buttons { height: 33px');
+    await pg.fill('#pdiff-fr', '.qr--buttons { height: 36px');
+    await pg.click('#pdiff-frep');
+    await pg.waitForTimeout(50);
+    check('line breaks kept on replace', (await pg.val('#pdiff-orig')).includes('.qr--buttons {\n    height: 36px !important;\n}'), await pg.val('#pdiff-orig'));
+    // Enter in the replace box adds a line, Ctrl+Enter replaces; a multi-line replacement is used as written
+    await pg.fill('#pdiff-fq', 'height: 36px !important;');
+    await pg.fill('#pdiff-fr', 'height: 40px;');
+    await pg.focus('#pdiff-fr');
+    await pg.keyboard.press('End');
+    await pg.keyboard.press('Enter');
+    await pg.keyboard.type('min-height: 40px;');
+    check('enter adds a line in replace box', (await pg.val('#pdiff-fr')) === 'height: 40px;\nmin-height: 40px;');
+    check('replace box grows', (await pg.evaluate(() => document.getElementById('pdiff-fr').offsetHeight)) > 40);
+    await pg.keyboard.press('Control+Enter');
+    await pg.waitForTimeout(50);
+    check('multi-line replacement as written', (await pg.val('#pdiff-orig')).includes('.qr--buttons {\n    height: 40px;\nmin-height: 40px;\n}'), await pg.val('#pdiff-orig'));
+    await pg.click('#pdiff-undo');
+    await pg.click('#pdiff-undo');
+    check('undo both replacements', (await pg.val('#pdiff-orig')).includes('.qr--buttons {\n    height: 33px !important;\n}'));
     // compare box can be searched too
     await pg.click('#pdiff-compare');
     await pg.fill('#pdiff-input', 'alpha beta\nalpha');
