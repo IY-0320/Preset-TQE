@@ -393,6 +393,9 @@ async function scenario(browser, name, fn, opts) {
     await pg.click('#pdiff-undo');
     await pg.click('#pdiff-undo');
     check('undo both replacements', (await pg.val('#pdiff-orig')).includes('.qr--buttons {\n    height: 33px !important;\n}'));
+    // spaces around code punctuation are optional
+    await pg.fill('#pdiff-fq', '.qr--buttons{height:33px');
+    check('punctuation spacing ignored', (await pg.textContent('#pdiff-fcnt')) === '1/1');
     // compare box can be searched too
     await pg.click('#pdiff-compare');
     await pg.fill('#pdiff-input', 'alpha beta\nalpha');

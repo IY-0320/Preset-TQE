@@ -912,11 +912,21 @@
   }
 
   // 띄어쓰기·줄바꿈 차이를 무시하고 찾는 정규식 ("a  b" 는 "a b", "a\n  b" 와도 맞음)
+  // 코드 기호( : ; { } , ( ) [ ] > + ~ = ! ) 앞뒤는 띄어쓰기가 없어도 맞음 ("color:red" 로 "color: red" 찾기)
   const reEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const PUNCT = /[:;{},()[\]>+~=!]/;
   function findRe(q, caseSens, global = false) {
-    const words = String(q || '').trim().split(/\s+/).filter(Boolean);
-    if (!words.length) return null;
-    return new RegExp(words.map(reEsc).join('\\s+'), (global ? 'g' : '') + (caseSens ? '' : 'i'));
+    const tokens = String(q || '').trim().match(/\s+|[:;{},()[\]>+~=!]|[^\s:;{},()[\]>+~=!]+/g) || [];
+    let src = '', prev = null, gap = false;
+    for (const t of tokens) {
+      if (/^\s+$/.test(t)) { gap = true; continue; }
+      if (prev !== null) src += PUNCT.test(prev) || PUNCT.test(t) ? '\\s*' : gap ? '\\s+' : '';
+      src += reEsc(t);
+      prev = t;
+      gap = false;
+    }
+    if (!src) return null;
+    return new RegExp(src, (global ? 'g' : '') + (caseSens ? '' : 'i'));
   }
 
   function renderList() {
