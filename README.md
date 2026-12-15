@@ -162,3 +162,5 @@ SillyTavern **Tavern Helper(酒馆助手) 스크립트**입니다. 프리셋 토
 - `tools/build.py`: `src/script.js`로 가져오기용 JSON을 만듭니다.
 - `tests/run.js`: 실리 없이 브라우저에서 기능을 확인하는 자동 테스트입니다.
 - `CHANGELOG.md`: 바뀐 내용 기록입니다.
+- `notes/PRESET-TQE.md`: 작업 기록입니다. 다른 세션에서 이어서 작업할 때 먼저 읽는 파일입니다.
+- `CLAUDE.md`: 새 세션이 자동으로 읽는 안내판입니다. 작업 기록 파일을 가리킵니다.
