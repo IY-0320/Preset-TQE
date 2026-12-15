@@ -22,6 +22,8 @@ SillyTavern **Tavern Helper script** "프리셋 토글 비교" (preset toggle co
 
 - Korean-speaking, non-developer, mostly on **mobile** (narrow screen, large theme buttons, touch). Explain in plain Korean; avoid jargon.
 - UI strings and toasts in the script use **해요체**. Docs the user will paste elsewhere (README) use **합니다체** and **no markdown tables** (tables get cut off on mobile).
+- The user calls this script **TQE**. Their other project (separate repo `IY-0320/ThemeCssPlus`, a SillyTavern extension) is **TCP**. Keep notes and changes per repo.
+- Work is pushed to the work branch and then `main` (the user asked for it). The user installs by re-importing the built JSON in Tavern Helper (Script library → import), so also send them the JSON file.
 - The user likes being given screenshots of the result (Playwright, 420px wide viewport) and a short "what changed / why" summary.
 - Before building something new, propose options; the user picks.
 
@@ -43,8 +45,24 @@ SillyTavern **Tavern Helper script** "프리셋 토글 비교" (preset toggle co
 - **Detail view state**: `current` (prompt or `SCRATCH`), `hist/hpos` (undo), `last` (last rendered diff), `navIdx`, `skipped` (Set of `hunkKey`). `updateDiff()` debounces rendering by 250ms. `saveWorkspace()` is debounced by `wsSchedule()`.
 - **Files**: hidden `<input type=file>`; CRLF/BOM handled, binary rejected (NUL or many U+FFFD), 5MB cap; code extensions switch to line mode. `downloadOrig()` writes a Blob.
 - **Cleanup** (`openCleanup`): orphan detection via `getPresetNames()` + prompt ids, save history older than 30 days, delete all.
+- **Find & replace** (`fState`, `findOpen` / `findClose` / `findRun` / `findMove` / `findReplace` / `findReplaceAll`):
+  - Find bar `#pdiff-find` under the detail toolbar; 🔍 button, Ctrl+F, Ctrl+H (replace). Searches the last focused box: `orig` (edit box) or `input` (compare box, only when compare is open).
+  - `findRe(q, caseSens, global)`: plain text, spacing / line-break differences ignored, spaces around `: ; { } , ( ) [ ] > + ~ = !` optional. The toggle list search uses it too.
+  - Highlights: a backdrop div `.pdiff-hl` before each textarea (same metrics copied by `hlSync`, textarea made transparent with `.pdiff-hlon`), `<mark>` for matches; at most `MARK_WINDOW` marks around the current one.
+  - Replace box `#pdiff-fr` is a growing textarea (Enter = new line, Ctrl+Enter = replace). `adaptRep` keeps a multi-line match's line breaks / indentation when the replacement is one line.
+  - Edits go through `findApply` (history push for the edit box, `wsSchedule`, `updateDiff`); `updateDiff` re-runs the search while the bar is open.
+  - Buttons in the bar `preventDefault` on mousedown so the find input keeps focus (phone keyboard stays up).
 - **Lifecycle**: `P.__pdiffCleanup` removes the previous instance on re-run; `pagehide` saves the workspace, flushes `__meta` and removes the document keydown listener.
 
 ## Tavern Helper APIs used
 
 `getPresetNames`, `getLoadedPresetName`, `getPreset` (sync), `updatePresetWith` (falls back to `replacePreset`), `isPresetPlaceholderPrompt`, `toastr`. Check signatures in the st-maker skill's `references/tavern-helper.d.ts` before using anything new; never guess an API.
+
+## Status (2026-12-15)
+
+Done and on `main`:
+- Find & replace with forgiving search.
+- Multi-line replace with line breaks kept (`adaptRep`). The user tested the example and it worked.
+- Spaces around punctuation are optional in search.
+
+Not verified: the highlight layer lining up with the text under real SillyTavern theme CSS. Tests use a mocked page.
