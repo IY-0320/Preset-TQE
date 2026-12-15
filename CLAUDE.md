@@ -1,4 +1,4 @@
-# CLAUDE.md
+# Preset-TQE (TQE) 작업 노트
 
 SillyTavern **Tavern Helper script** "프리셋 토글 비교" (preset toggle compare/edit). Single-file vanilla JS that runs in the Tavern Helper script iframe and builds its UI in the parent ST document.
 
