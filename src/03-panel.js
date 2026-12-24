@@ -52,6 +52,7 @@
         <button class="${ID}-btn menu_button" id="${ID}-compare">비교</button>
         <button class="${ID}-btn menu_button ${ID}-tonly" id="${ID}-save" title="저장 (Ctrl+S)">저장</button>
         <button class="${ID}-btn menu_button ${ID}-sonly" id="${ID}-ofile" title="파일을 열어서 위 칸에 불러오기"><i class="fa-solid fa-folder-open"></i> 파일 열기</button>
+        <button class="${ID}-btn menu_button" id="${ID}-askbtn" title="AI 선생님에게 묻기"><i class="fa-solid fa-graduation-cap"></i> <span id="${ID}-askbtnname"></span></button>
         <button class="${ID}-btn menu_button" id="${ID}-dl" title="위 칸 내용을 파일로 내려받기"><i class="fa-solid fa-download"></i> 다운로드</button>
       </div>
       <div id="${ID}-find">
@@ -138,6 +139,28 @@
         </div>
       </div>
     </div>`;
+  // AI 선생님 화면은 내용 화면 위에 덮어서 보여줌 (닫으면 보던 자리 그대로)
+  panel.insertAdjacentHTML('beforeend', `
+    <div id="${ID}-ask">
+      <div class="${ID}-row nowrap">
+        <button class="${ID}-btn menu_button" id="${ID}-askback">← 뒤로</button>
+        <b id="${ID}-askname"></b>
+        <span class="${ID}-spacer"></span>
+        <button class="${ID}-btn menu_button" id="${ID}-askset" title="선생님 설정"><i class="fa-solid fa-gear"></i></button>
+      </div>
+      <select id="${ID}-askprof" class="text_pole" title="물어볼 연결 프로필"></select>
+      <div class="${ID}-aerr" id="${ID}-askwhy"></div>
+      <div id="${ID}-asklog"></div>
+      <div class="${ID}-row" id="${ID}-askquick"></div>
+      <div class="${ID}-row nowrap" id="${ID}-askform">
+        <textarea id="${ID}-askq" class="text_pole" rows="1" placeholder="궁금한 것을 적어 주세요"></textarea>
+        <button class="${ID}-btn menu_button" id="${ID}-asksend"></button>
+      </div>
+      <div class="${ID}-row">
+        <button class="${ID}-btn menu_button sm" id="${ID}-askall" title="이 프리셋에서 켜져 있는 다른 토글도 함께 보여줘요">다른 켜진 토글도 보여주기</button>
+        <span class="${ID}-label" id="${ID}-askcost" style="margin:0"></span>
+      </div>
+    </div>`);
   D.body.appendChild(panel);
 
   const $ = (s) => D.getElementById(`${ID}-${s}`);

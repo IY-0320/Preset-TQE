@@ -204,6 +204,7 @@
   function backToList() {
     closeModal();
     findClose();
+    askClose();
     saveWorkspace(); // 수정 중인 내용은 그대로 보존
     current = null;
     setCompare(false);

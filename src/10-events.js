@@ -5,7 +5,10 @@
   fab.onclick = async () => {
     if (IS_EXT && !warnedOld && ID !== 'pdiff' && D.getElementById('pdiff-fab')) {
       warnedOld = true;
-      toast('warning', "예전 스크립트 버전도 켜져 있어요. Tavern Helper 스크립트 목록에서 '프리셋 토글 비교'를 꺼 주세요. 쓰던 내용은 그대로 이어져요");
+      toast('warning', "예전 스크립트 버전도 켜져 있어서 지금은 꺼 두었어요. 다음에 또 켜지지 않게 Tavern Helper 스크립트 목록에서 '프리셋 토글 비교'를 꺼 주세요. 쓰던 내용은 그대로 이어져요");
+      // 두 창이 서로의 초안을 덮어쓰지 않게 예전 것을 정리 (쓰던 내용은 저장하고 닫힘)
+      try { P.__pdiffCleanup?.(); } catch (e) { console.warn('[pdiff] 예전 스크립트 정리 실패', e); }
+      await new Promise((r) => setTimeout(r, 100));
     }
     applyTheme();
     renderOptButtons();

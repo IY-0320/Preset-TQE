@@ -17,7 +17,7 @@
   // 시작할 때는 작은 목록(meta)만 읽고, 실제 내용은 토글을 열 때 그 토글 것만 읽음
   // IndexedDB를 못 쓰는 환경이면 localStorage로
   // 목록 항목도 토글마다 따로 저장해서(META_PFX + key), 탭을 여러 개 열어도 서로의 목록을 덮어쓰지 않음
-  const WS_PFX = 'pdiff:ws:', VER_PFX = 'pdiff:ver:', META_PFX = '__m:';
+  const WS_PFX = 'pdiff:ws:', VER_PFX = 'pdiff:ver:', ASK_PFX = 'pdiff:ask:', META_PFX = '__m:';
   const big = {};  // 읽어온 내용
   let meta = {};   // key → {n: 대략 크기(바이트), t: 마지막 저장 시각, d: 수정 중 여부}
   const unsaved = new Set(); // 아직 저장소에 쓰지 못한 key (이동안은 big의 내용이 최신)
@@ -69,7 +69,7 @@
     if (k.startsWith(WS_PFX) && v) d = k === `${WS_PFX}__scratch` ? !!(v.draft || v.input) : v.draft !== norm(v.base);
     return { n: sizeOf(v), t, d };
   }
-  const isOurKey = (k) => typeof k === 'string' && (k.startsWith(WS_PFX) || k.startsWith(VER_PFX));
+  const isOurKey = (k) => typeof k === 'string' && [WS_PFX, VER_PFX, ASK_PFX].some((x) => k.startsWith(x));
 
   // 저장소에 실제로 있는 것과 목록(meta) 맞추기. 목록에 빠진 것은 내용을 읽어서 채움
   async function metaSync() {
@@ -105,6 +105,7 @@
     const v = big[k];
     return idbRun('readwrite', (s) => {
       if (big[k]) { s.put(big[k], k); s.put(meta[k], META_PFX + k); } else { s.delete(k); s.delete(META_PFX + k); }
+      s.transaction.commit?.(); // 바로 확정해야 새로고침 직전에 쓴 것도 남음
       return null;
     }).then(() => { if (big[k] === v) unsaved.delete(k); warnedStore = false;
       try { P.localStorage.removeItem(k); } catch (e) { /* 무시 */ } // 옮기지 못하고 남아 있던 옛 내용이 다음에 이기지 않게
@@ -188,6 +189,6 @@
 
   // 화면 옵션 (비교 단위, 공백 무시, 목록 필터)
   const OPT_K = 'pdiff:opt';
-  const opt = Object.assign({ unit: 'sent', ignoreWs: false, filter: 'all', fold: true },
+  const opt = Object.assign({ unit: 'sent', ignoreWs: false, filter: 'all', fold: true, askName: '', askProfile: '', askMax: 8000, askAll: false },
     (() => { try { return JSON.parse(P.localStorage.getItem(OPT_K)) || {}; } catch (e) { return {}; } })());
   const saveOpt = () => lsSet(OPT_K, JSON.stringify(opt));

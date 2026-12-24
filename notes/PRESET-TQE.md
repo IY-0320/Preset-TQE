@@ -27,13 +27,13 @@
 ## 1. 파일
 
 - `src/NN-이름.js`, `src/style.css`: 원본. 번호 순서대로 **한 함수 안에** 합쳐지므로 import 없이 서로의 변수와 함수를 씁니다. 순서가 중요합니다(위에서 만든 것을 아래에서 씀).
-  - 01 시작·Tavern Helper 찾기, 02 보관, 03 패널 모양, 04 비교 계산, 05 테마·프리셋 읽기/쓰기, 06 작업환경·되돌리기·이력, 07 팝업·정리, 08 저장·화면 전환·파일, 09 비교 표시, 10 이벤트, 11 찾기, 12 끝
+  - 01 시작·Tavern Helper 찾기, 02 보관, 03 패널 모양, 04 비교 계산, 05 테마·프리셋 읽기/쓰기, 06 작업환경·되돌리기·이력, 07 팝업·정리, 08 저장·화면 전환·파일, 09 비교 표시, 10 이벤트, 11 찾기, 12 AI 선생님, 13 끝
 - `tools/build.js`: 합쳐서 두 가지를 만듭니다. **둘 다 만들어지는 파일**이라 직접 고치지 않습니다.
   - `index.js`: 확장. 화면 요소 이름이 `tqe-`로 시작합니다. `IS_EXT = true`, `P = window`.
   - `프리셋_토글_비교.json`: 예전 스크립트. `pdiff-`로 시작합니다. `P = window.parent`. 스크립트 `id`는 고정.
   - 보관 이름(`pdiff:…`)은 둘이 같습니다. 바꾸면 사용자의 초안과 이력이 끊깁니다.
 - `manifest.json`: 확장 정보. `version`은 화면(🧹 정리 창)에도 나옵니다.
-- `tests/run.js`: Playwright 테스트. `node tests/run.js`는 확장, `--script`는 스크립트로 돌립니다. 둘 다 `0 failed`여야 합니다. `node tests/run.js "two tabs"`처럼 장면 이름 일부만 적으면 그것만 돕니다. `tests/regressions.js`는 고친 문제별 재현 장면입니다(`run.js`가 부름).
+- `tests/run.js`: Playwright 테스트. `node tests/run.js`는 확장, `--script`는 스크립트로 돌립니다. 둘 다 `0 failed`여야 합니다. `node tests/run.js "two tabs"`처럼 장면 이름 일부만 적으면 그것만 돕니다. `tests/regressions.js`는 고친 문제별 재현 장면입니다(`run.js`가 부름). `tests/ask.js`는 AI 선생님 장면입니다.
 - `README.md`: 사용자용 기능 안내. `CHANGELOG.md`: 바뀐 내용 기록.
 
 ## 2. 고칠 때 순서
@@ -83,10 +83,19 @@
   - 바꿀 내용 칸 `#pdiff-fr`는 늘어나는 textarea(Enter 줄바꿈, Ctrl+Enter 바꾸기). `adaptRep`이 여러 줄로 찾은 곳을 한 줄 내용으로 바꿀 때, 단어·기호를 `diffRaw`로 맞춰 보고 원래 줄바꿈·들여쓰기를 같은 자리에 넣습니다. 바꿀 내용에 줄바꿈을 직접 넣었으면 그대로 씁니다.
   - 바꾸기는 `findApply`를 거칩니다(편집칸이면 되돌리기 기록, `wsSchedule`, `updateDiff`). 막대가 열려 있으면 `updateDiff`가 찾기를 다시 돌립니다.
   - 막대 버튼은 mousedown에서 `preventDefault` → 찾기 칸 포커스가 남아서 휴대폰 키보드가 안 내려갑니다.
-- **시작/끝**: 다시 실행하면 `P[CLEANUP]`이 이전 것을 지웁니다. `pagehide` 때 작업 내용 저장. 스크립트는 이때 정리까지 하고, 확장은 화면이 다시 돌아올 수 있어서 저장만 합니다.
+- **AI 선생님** (`12-ask.js`, 기본 이름 '프롬쌤', `opt.askName`으로 바꿈. 이름은 사용자가 아직 고민 중):
+  - 실리의 `ConnectionManagerRequestService.sendRequest(프로필 id, messages, 최대 토큰, {stream, signal})`를 씁니다. 채팅 연결은 바뀌지 않습니다. 결과는 함수이고, 부르면 `{text(누적), state.reasoning}`을 차례로 줍니다.
+  - 자료(편집칸, 비교 칸, 켜진 다른 토글)는 system에 매번 최신으로 넣고, 지난 대화는 `ASK_SEND`개까지 보냅니다. 답을 못 받은 질문은 보내지 않습니다.
+  - 수정본은 `<수정본>…</수정본>`으로 받습니다. 닫히지 않은 수정본은 쓸 수 없게 막습니다. 프리셋이나 편집칸에 바로 쓰지 않고 항상 비교 칸을 거칩니다.
+  - 답은 `askMd`가 먼저 글자로 바꾼 뒤(esc) 꾸밉니다. 답에 든 HTML은 실행되지 않습니다.
+  - 저장(`askSave`)은 차례대로 하고, 쓰기 전에 저장소의 최신 대화와 합칩니다(탭 여러 개). 읽지 못하면 쓰지 않습니다.
+  - 화면은 바뀐 말풍선만 다시 그립니다(골라 둔 글자가 풀리지 않게). `askFollow`가 켜져 있을 때만 맨 아래를 따라갑니다.
+  - 실리는 스트리밍 오류의 이유를 알려주지 않고 `status 429`처럼 번호만 줍니다. 그래서 `askErr`가 번호를 쉬운 말로 풉니다. 답이 오다가 끊긴 오류는 이 방식으로는 알 수 없습니다.
+  - 대화는 `pdiff:ask:<프리셋>::<프롬프트id>`. 질문은 보내자마자 저장합니다. 한 번에 하나만 묻고(`askJob`), 화면을 떠나도 원래 토글에 저장합니다.
+- **시작/끝**: 다시 실행하면 `P[CLEANUP]`이 이전 것을 지웁니다. `pagehide` 때 작업 내용 저장. 스크립트는 이때 정리까지 하고, 확장은 화면이 다시 돌아올 수 있어서 저장만 합니다(`wsFlush`: 아직 저장하지 않은 것이 있을 때만. 보기만 한 탭이 다른 탭의 초안을 덮어쓰지 않게).
 
 ## 4. 쓰는 Tavern Helper API
 
 모두 `th(이름)` / `thCall(이름, …)`로 부릅니다(`P.TavernHelper`에서 찾고, 스크립트면 전역도 봄).
-`getPresetNames`, `getLoadedPresetName`, `getPreset`(동기), `updatePresetWith`(없으면 `replacePreset`), `isPresetPlaceholderPrompt`, `toastr`.
+`getPresetNames`, `getLoadedPresetName`, `getPreset`(동기), `updatePresetWith`(없으면 `replacePreset`), `isPresetPlaceholderPrompt`, `toastr`. AI 선생님은 `SillyTavern.getContext()`의 `ConnectionManagerRequestService`.
 새 API를 쓰기 전에는 st-maker 스킬의 `references/tavern-helper.d.ts`에서 확인합니다. 추측해서 쓰지 않습니다.

@@ -39,6 +39,8 @@
   // 단축키: Esc 뒤로/닫기, Ctrl+S 저장, 편집칸 Ctrl+Z/Y, 줄 단위 모드에서 Tab 들여쓰기
   const onKey = (e) => {
     if (!panel.classList.contains('open')) return;
+    // 포커스가 패널 밖(빈 곳)에 있어도 실리 단축키(다시 생성, 스와이프 등)로 이어지지 않게
+    if (e.target === D.body || e.target === D.documentElement) e.stopPropagation();
     const mod = e.ctrlKey || e.metaKey;
     const k = (e.key || '').toLowerCase();
     const detail = panel.dataset.view === 'detail';
@@ -47,12 +49,13 @@
       e.stopPropagation();
       if (modalOpen()) closeModal();
       else if (e.target.closest?.(`.${ID}-hedit`)) e.target.closest(`.${ID}-hedit`).querySelector('[data-act="cancel"]').click(); // 바뀐 곳 수정 취소
+      else if (askOpen()) askClose();
       else if (fState.open) findClose();
       else if (detail) backToList();
       else closePanel();
       return;
     }
-    if (mod && !e.altKey && (k === 'f' || k === 'h') && detail && !modalOpen()) {
+    if (mod && !e.altKey && (k === 'f' || k === 'h') && detail && !modalOpen() && !askOpen()) {
       e.preventDefault();
       e.stopPropagation();
       findOpen(k === 'h');
@@ -61,7 +64,7 @@
     if (mod && !e.altKey && k === 's' && detail) {
       e.preventDefault();
       e.stopPropagation();
-      if (!modalOpen()) doSave();
+      if (!modalOpen() && !askOpen()) doSave();
       return;
     }
     if (e.target === $('orig') && mod && !e.altKey) {
@@ -106,6 +109,8 @@
     clearTimeout(hTimer);
     clearTimeout(dTimer);
     clearTimeout(fState.timer);
+    askStop();
+    askRo?.disconnect();
     fState.ro?.disconnect();
     if (mountIv) clearInterval(mountIv);
     D.removeEventListener('keydown', onKey, true);
@@ -116,8 +121,8 @@
   };
   P[CLEANUP] = cleanup;
   // 스크립트는 iframe이 닫히면 끝. 확장은 화면이 그대로 돌아올 수 있으므로(휴대폰의 뒤로 가기 등) 저장만
-  window.addEventListener('pagehide', IS_EXT ? () => saveWorkspace() : cleanup);
+  window.addEventListener('pagehide', IS_EXT ? wsFlush : cleanup);
   // 휴대폰에서 다른 앱으로 넘어가면 바로 닫힐 수 있어서 그때도 저장
-  if (IS_EXT) D.addEventListener('visibilitychange', () => { if (D.visibilityState === 'hidden') saveWorkspace(); });
+  if (IS_EXT) D.addEventListener('visibilitychange', () => { if (D.visibilityState === 'hidden') wsFlush(); });
 
   renderOptButtons();

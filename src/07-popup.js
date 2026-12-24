@@ -121,7 +121,7 @@
     try { names = thCall('getPresetNames'); } catch (e) { return () => true; }
     const ids = {};
     return (k) => {
-      const rest = k.startsWith(LSK) ? k.slice(LSK.length) : k.slice(VK.length);
+      const rest = k.slice([LSK, VK, ASK_PFX].find((x) => k.startsWith(x)).length);
       if (rest === '__scratch') return true;
       const cut = rest.lastIndexOf('::');
       if (cut < 0) return false;
@@ -150,15 +150,15 @@
     const cutoff = Date.now() - OLD_DAYS * 864e5;
     let oldN = 0, oldB = 0;
     verKeys.forEach((k) => (bigGet(k) || []).forEach((v) => { if (v.t < cutoff) { oldN++; oldB += sizeOf(v); } }));
-    const wsN = keys.filter((k) => k.startsWith(LSK)).length;
+    const wsN = keys.filter((k) => k.startsWith(LSK)).length, askN = keys.filter((k) => k.startsWith(ASK_PFX)).length;
 
     const wrap = D.createElement('div');
     wrap.className = `${ID}-mlist`;
     const info = D.createElement('div');
     info.className = `${ID}-label`;
     info.style.cssText = 'font-size:12px;margin-bottom:4px';
-    info.innerHTML = `보관 중: 약 <b>${fmtSize(sum(keys))}</b> · 작업 내용 ${wsN}개 · 저장 이력 토글 ${keys.length - wsN}개<br>`
-      + `${useIdb ? '브라우저의 이 스크립트 전용 저장소(IndexedDB)에 있어요. 실리 동작에는 영향이 없어요.' : '브라우저 localStorage에 있어요.'}<br>버전 ${VERSION}`;
+    info.innerHTML = `보관 중: 약 <b>${fmtSize(sum(keys))}</b> · 작업 내용 ${wsN}개 · 저장 이력 토글 ${keys.length - wsN - askN}개 · 선생님과의 대화 ${askN}개<br>`
+      + `${useIdb ? '브라우저의 이 도구 전용 저장소(IndexedDB)에 있어요. 실리 동작에는 영향이 없어요.' : '브라우저 localStorage에 있어요.'}<br>버전 ${VERSION}`;
     wrap.appendChild(info);
 
     const addAction = (title, desc, count, run) => {
@@ -188,8 +188,8 @@
         });
       });
     addAction('전부 지우기',
-      keys.length ? `수정 중인 내용, 자유 비교, 저장 이력까지 모두 (약 ${fmtSize(sum(keys))}). 프리셋 자체는 그대로예요` : '정리할 게 없어요',
-      keys.length, async () => { Object.keys(meta).forEach(bigDel); });
+      keys.length ? `수정 중인 내용, 자유 비교, 저장 이력, 선생님과의 대화까지 모두 (약 ${fmtSize(sum(keys))}). 프리셋 자체는 그대로예요` : '정리할 게 없어요',
+      keys.length, async () => { askForget(); Object.keys(meta).forEach(bigDel); });
 
     openModal('보관 데이터 정리', wrap, [{ label: '닫기', onClick: closeModal }]);
   }

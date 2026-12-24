@@ -8,7 +8,7 @@
 #pdiff-panel *{box-sizing:border-box}
 .pdiff-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .pdiff-btn{font-size:13px!important;height:auto!important;line-height:1.3!important;margin:0!important;
-  width:auto!important;padding:6px 12px;cursor:pointer}
+  width:auto!important;padding:6px 12px;cursor:pointer;gap:5px;white-space:nowrap}
 .pdiff-btn{-webkit-tap-highlight-color:transparent;transition:none!important}
 .pdiff-btn:hover,.pdiff-btn:active,.pdiff-btn:focus{background-color:var(--pd-btnbg,rgba(128,128,128,.12))!important;filter:none}
 .pdiff-btn.on,.pdiff-btn.on:hover,.pdiff-btn.on:active,.pdiff-btn.on:focus{filter:brightness(.88);outline:1px solid var(--SmartThemeQuoteColor,#4caf50)}
@@ -144,3 +144,54 @@ mark.act[data-l]::after{background:#3c78f0}
 .pdiff-exh{font-weight:bold;font-size:12px;margin:6px 0 2px;opacity:.85}
 .pdiff-exh:first-child{margin-top:0}
 .pdiff-exs{padding:3px 0;white-space:pre-wrap}
+
+/* AI 선생님 */
+#pdiff-ask{position:absolute;inset:0;z-index:4;display:none;flex-direction:column;gap:8px;padding:12px;border-radius:12px;
+  background:var(--SmartThemeBlurTintColor,#1e1e1e)}
+#pdiff-ask.open{display:flex}
+/* 테마 배경이 반투명이면 뒤의 내용 화면이 비쳐 보이므로 숨기기 */
+#pdiff-panel:has(#pdiff-ask.open) #pdiff-detail{visibility:hidden}
+#pdiff-askname{flex:0 1 auto;font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pdiff-askprof{width:100%;font-size:13px!important;height:auto!important;margin:0!important;padding:6px;border-radius:6px}
+#pdiff-asklog{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;font-size:13px;line-height:1.6}
+#pdiff-askform{align-items:flex-end}
+#pdiff-askq{flex:1 1 0;min-width:0;resize:none;margin:0!important;padding:7px 8px;font-size:13px!important;line-height:1.5;
+  min-height:0!important;max-height:140px;border-radius:8px}
+.pdiff-am{padding:8px 10px;border-radius:12px;word-break:break-word;overflow-wrap:anywhere;flex:0 0 auto}
+.pdiff-am.me{align-self:flex-end;max-width:85%;white-space:pre-wrap;
+  background:color-mix(in srgb,var(--SmartThemeQuoteColor,#4caf50) 22%,transparent)}
+.pdiff-am.ai{background:var(--pd-bg,rgba(128,128,128,.07));border:1px solid var(--pd-bd,var(--SmartThemeBorderColor,#666))}
+.pdiff-am .pdiff-row{margin-top:6px}
+.pdiff-am pre{white-space:pre-wrap;margin:4px 0;padding:6px 8px;border-radius:8px;background:rgba(128,128,128,.15);font-size:12px}
+.pdiff-am code{padding:0 3px;border-radius:4px;background:rgba(128,128,128,.18);color:inherit;font-size:12px}
+.pdiff-am hr{margin:6px 0;border:0;border-top:1px solid rgba(128,128,128,.35)}
+.pdiff-ah{font-weight:bold;margin:6px 0 2px}
+.pdiff-ali{display:flex;gap:6px}
+.pdiff-ali>span{flex:0 0 auto;overflow-wrap:normal;white-space:nowrap}
+.pdiff-ali>div{min-width:0}
+.pdiff-agap{height:.5em}
+.pdiff-afix{margin:6px 0;padding:8px;border-radius:10px;border:1px dashed var(--SmartThemeQuoteColor,#4caf50)}
+.pdiff-afixt{white-space:pre-wrap;max-height:240px;overflow-y:auto}
+.pdiff-am.live .pdiff-afixt{max-height:none}
+#pdiff-asklive{flex:0 0 auto}
+.pdiff-aerr{font-size:12px;opacity:.85;max-width:100%;overflow-wrap:anywhere}
+#pdiff-askwhy:empty{display:none}
+#pdiff-asklog .pdiff-aerr{align-self:flex-end;text-align:right}
+.pdiff-aempty{margin:auto;padding:20px 10px;text-align:center;opacity:.7}
+#pdiff-askquick{flex-wrap:nowrap;overflow-x:auto;flex:0 0 auto;scrollbar-width:none}
+#pdiff-askquick .pdiff-btn{flex:0 0 auto}
+#pdiff-askbtnname{max-width:8em;overflow:hidden;text-overflow:ellipsis}
+/* 팝업 카드가 반투명인 테마에서 뒤의 대화가 겹쳐 보이지 않게 */
+#pdiff-panel:has(#pdiff-modal.open) #pdiff-ask>*{visibility:hidden}
+.pdiff-row.nowrap>#pdiff-back,.pdiff-row.nowrap>#pdiff-askback{flex:0 0 auto}
+@media (max-width:380px){
+  .pdiff-row.nowrap{gap:4px}
+  .pdiff-row.nowrap>.pdiff-btn{padding-left:7px!important;padding-right:7px!important;min-width:0!important}
+}
+/* 휴대폰 키보드가 올라와 낮아졌을 때: 대화가 보이게 나머지를 줄이기 */
+@media (max-height:520px){
+  #pdiff-ask{gap:5px;padding:8px}
+  #pdiff-askq{max-height:80px}
+  #pdiff-ask:has(#pdiff-askq:focus) #pdiff-askprof,#pdiff-ask:has(#pdiff-askq:focus) #pdiff-askquick,
+  #pdiff-ask:has(#pdiff-askq:focus) #pdiff-askform~.pdiff-row{display:none}
+}

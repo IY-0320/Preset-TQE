@@ -443,6 +443,7 @@ async function runAll() {
   });
 
   require('./regressions.js')({ scenario, check, openPage, browser });
+  require('./ask.js')({ scenario, check, openPage, browser });
 
   await runAll();
   await browser.close();

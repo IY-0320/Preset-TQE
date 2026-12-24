@@ -12,6 +12,7 @@
 
   function saveWorkspace() {
     clearTimeout(wsTimer);
+    wsPending = false;
     if (!current) return;
     histPush(); // 입력 중이던 내용 먼저 기록
     const key = wsKeyOf(current);
@@ -40,8 +41,10 @@
     const stored = { ...ws, hist: hist.slice(off), hpos: Math.max(0, hpos - off) };
     if (!bigSet(LSK + key, stored, { ...ws, hist: [ws.draft], hpos: 0 })) warnStore();
   }
-  let wsTimer = null;
-  const wsSchedule = () => { clearTimeout(wsTimer); wsTimer = setTimeout(saveWorkspace, 500); };
+  let wsTimer = null, wsPending = false;
+  const wsSchedule = () => { wsPending = true; clearTimeout(wsTimer); wsTimer = setTimeout(saveWorkspace, 500); };
+  // 화면을 떠날 때: 아직 저장하지 않은 것이 있을 때만. 보기만 한 탭이 다른 탭의 새 초안을 덮어쓰지 않게
+  const wsFlush = () => { if (wsPending) saveWorkspace(); };
 
   /* ---------- 되돌리기 / 다시 실행 ---------- */
   const isDirty = () => !!current && $('orig').value !== norm(current.content);
