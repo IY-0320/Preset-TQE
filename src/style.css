@@ -195,3 +195,5 @@ mark.act[data-l]::after{background:#3c78f0}
   #pdiff-ask:has(#pdiff-askq:focus) #pdiff-askprof,#pdiff-ask:has(#pdiff-askq:focus) #pdiff-askquick,
   #pdiff-ask:has(#pdiff-askq:focus) #pdiff-askform~.pdiff-row{display:none}
 }
+#pdiff-askset-guide{width:100%;margin:0!important;padding:8px;font-size:12px!important;line-height:1.55;resize:vertical;min-height:120px;flex:0 0 auto}
+.pdiff-mlist summary{cursor:pointer}

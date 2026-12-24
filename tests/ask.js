@@ -311,4 +311,33 @@ module.exports = ({ scenario, check, openPage, browser }) => {
     await p2.fill('#pdiff-orig', 'typed just now'); await p2.reload(); await p2.install(); await p2.open(); await item(p2, 'Main');
     check('typed right before a reload', (await p2.val('#pdiff-orig')) === 'typed just now', await p2.val('#pdiff-orig'));
   });
+
+  scenario(browser, 'ask: guide can be edited', async (pg) => {
+    await mock(pg); await start(pg);
+    const sys = async () => { await answer(pg, 'Q', 'a'); return (await req(pg)).messages[0].content; };
+    const stored = () => pg.evaluate(() => JSON.parse(localStorage.getItem('pdiff:opt')).askGuide);
+    const saveSet = () => pg.click('#pdiff-mfoot button:last-child');
+    let s = await sys();
+    check('variables explained, name filled in', s.includes('{{getvar::이름}}') && s.includes("'프롬쌤'") && !s.includes('{이름}'));
+    await pg.click('#pdiff-askset');
+    const base = await pg.val('#pdiff-askset-guide');
+    await saveSet();
+    check('untouched guide is not stored', (await stored()) === '');
+    await pg.click('#pdiff-askset'); await pg.fill('#pdiff-askset-guide', "반말로 답하는 {이름} $& $1"); await saveSet();
+    s = await sys();
+    check('my guide is used', s.startsWith('반말로 답하는 프롬쌤 $& $1') && !s.includes('{{getvar::이름}}'), s.slice(0, 80));
+    check('fixed rules stay', s.includes('<수정본>') && s.includes('<자료>') && s.includes('Hello world.'));
+    await pg.reload(); await pg.install(); await mock(pg); await start(pg);
+    await pg.click('#pdiff-askset');
+    check('kept after reload', (await pg.val('#pdiff-askset-guide')).startsWith('반말로'));
+    await pg.click('#pdiff-askset-reset');
+    await pg.click('#pdiff-mfoot button:nth-child(2)');
+    check('cancel keeps mine', (await stored()).startsWith('반말로'));
+    await pg.click('#pdiff-askset'); await pg.click('#pdiff-askset-reset');
+    check('default is back', (await pg.val('#pdiff-askset-guide')) === base);
+    await saveSet();
+    check('stored as default', (await stored()) === '');
+    await pg.click('#pdiff-askset'); await pg.fill('#pdiff-askset-guide', ''); await saveSet();
+    check('empty means default', (await sys()).includes('{{getvar::이름}}'));
+  });
 };

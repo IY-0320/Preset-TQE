@@ -189,6 +189,6 @@
 
   // 화면 옵션 (비교 단위, 공백 무시, 목록 필터)
   const OPT_K = 'pdiff:opt';
-  const opt = Object.assign({ unit: 'sent', ignoreWs: false, filter: 'all', fold: true, askName: '', askProfile: '', askMax: 8000, askAll: false },
+  const opt = Object.assign({ unit: 'sent', ignoreWs: false, filter: 'all', fold: true, askName: '', askGuide: '', askProfile: '', askMax: 8000, askAll: false },
     (() => { try { return JSON.parse(P.localStorage.getItem(OPT_K)) || {}; } catch (e) { return {}; } })());
   const saveOpt = () => lsSet(OPT_K, JSON.stringify(opt));
