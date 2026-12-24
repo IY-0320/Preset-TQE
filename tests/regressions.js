@@ -527,6 +527,16 @@ module.exports = ({ scenario, check, openPage, browser }) => {
     check('ctrl+z in compare box', (await pg.val('#pdiff-input')) === 'a\nb\n\nc', await pg.val('#pdiff-input'));
   });
 
+  S('Tavern Helper missing', async (pg) => {
+    await pg.evaluate(() => { delete window.TavernHelper; ['getPresetNames', 'getLoadedPresetName', 'getPreset'].forEach((n) => delete window[n]); });
+    await pg.open();
+    check('told what is needed', (await pg.textContent('#pdiff-list')).includes('Tavern Helper'), await pg.textContent('#pdiff-list'));
+    await pg.click('.pdiff-item.scr');
+    await pg.waitForSelector('#pdiff-panel[data-view="detail"]');
+    await pg.compare('a', 'b');
+    check('free compare still works', (await pg.textContent('#pdiff-navcnt')) === '1곳');
+  });
+
   S('delete popup does not focus the delete button', async (pg) => {
     await pg.open();
     await item(pg, 'Main');

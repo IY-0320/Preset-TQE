@@ -1,180 +1,190 @@
-// 프리셋 토글 비교/수정 스크립트 (Tavern Helper 스크립트용)
-// 마법봉 → [프리셋 비교]
-//  1) 목록 화면: 프리셋의 토글 목록 (켜기/끄기 스위치, 검색, 전체/켜진 것/수정 중 필터, 새로고침)
-//     - 맨 위 [자유 비교]: 프리셋과 상관없이 글/코드를 붙여넣거나 파일(json, md, css, txt 등)을 열어 비교/병합 후 다운로드
-//  2) 토글 터치 → 내용 화면
-//     - 토글 내용은 직접 수정 가능, [저장]하면 실제 프리셋에 적용 (저장 전 확인, 다른 곳에서 바뀌었으면 경고)
-//     - ↶ / ↷ : 편집 되돌리기 / 다시 실행,  🕘 : 저장 이력 (저장할 때 덮어쓰기 전 내용 보관)
-//     - [비교]: 입력한 내용과 다른 부분 표시, 바뀐 곳마다 [적용] / [수정](고쳐서 적용) / [건너뛰기], [모두 적용], ◀ ▶ 로 이동
-//       색칠된 부분을 누르면 반대쪽 위치 표시, 바뀌지 않은 긴 부분은 접어서 표시
-//       문장 단위 / 줄 단위(코드) 전환, 공백 무시 옵션, 바뀐 문장(줄)만 추출
-//  🔍 찾기·바꾸기: 편집칸/비교 칸에서 찾기, 하나씩 또는 모두 바꾸기 (띄어쓰기·줄바꿈 차이는 무시하고 찾음)
-//  단축키: Ctrl+F 찾기, Ctrl+S 저장, Esc 뒤로/닫기, 편집칸에서 Ctrl+Z / Ctrl+Y, 줄 단위 모드에서 Tab 들여쓰기
-
+// 프리셋 토글 비교 (TQE) 1.0.0
+// 자동으로 만들어진 파일이에요. 고칠 때는 src/ 를 고치고 node tools/build.js 를 실행하세요.
 (() => {
-  const P = window.parent;
+  const IS_EXT = true;
+  const ID = 'tqe';
+  const VERSION = '1.0.0';
+  const CSS = `
+#tqe-panel{position:fixed!important;top:2vh!important;left:2vw!important;right:2vw!important;bottom:auto!important;
+  width:auto!important;height:90vh!important;height:90dvh!important;max-height:none!important;
+  transform:none!important;font-size:13px;line-height:1.4;z-index:99999;display:none;flex-direction:column;gap:8px;
+  padding:12px;border-radius:12px;border:1px solid var(--SmartThemeBorderColor,#666);
+  background:var(--SmartThemeBlurTintColor,#1e1e1e);color:var(--SmartThemeBodyColor,#eee);
+  box-shadow:0 8px 30px rgba(0,0,0,.5);overflow:hidden;max-width:900px;margin:0 auto}
+#tqe-panel.open{display:flex}
+#tqe-panel *{box-sizing:border-box}
+.tqe-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.tqe-btn{font-size:13px!important;height:auto!important;line-height:1.3!important;margin:0!important;
+  width:auto!important;padding:6px 12px;cursor:pointer}
+.tqe-btn{-webkit-tap-highlight-color:transparent;transition:none!important}
+.tqe-btn:hover,.tqe-btn:active,.tqe-btn:focus{background-color:var(--pd-btnbg,rgba(128,128,128,.12))!important;filter:none}
+.tqe-btn.on,.tqe-btn.on:hover,.tqe-btn.on:active,.tqe-btn.on:focus{filter:brightness(.88);outline:1px solid var(--SmartThemeQuoteColor,#4caf50)}
+.tqe-btn.sm{padding:3px 9px!important;font-size:12px!important}
+.tqe-btn[disabled]{opacity:.35;cursor:default}
+.tqe-spacer{flex:1}
+#tqe-sel{flex:1 1 0;min-width:0;padding:6px;font-size:13px!important;height:auto!important;margin:0!important;
+  border-radius:6px}
+
+/* 화면 전환 */
+#tqe-listview,#tqe-detail{flex:1;min-height:0;display:none;flex-direction:column;gap:8px}
+#tqe-panel[data-view="list"] #tqe-listview{display:flex}
+#tqe-panel[data-view="detail"] #tqe-detail{display:flex}
+#tqe-panel:not(.scratch) .tqe-sonly{display:none!important}
+#tqe-panel.scratch .tqe-tonly{display:none!important}
+
+/* 목록 */
+#tqe-list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+.tqe-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:var(--pd-r,8px);cursor:pointer;
+  border:1px solid var(--pd-bd,var(--SmartThemeBorderColor,#666));background:var(--pd-bg,rgba(128,128,128,.07))}
+.tqe-item:active{filter:brightness(.92)}
+.tqe-item.marker{opacity:.55;cursor:default}
+.tqe-item.scr{border-style:dashed}
+.tqe-name{flex:1;min-width:0;word-break:break-word;font-size:14px}
+.tqe-draft{font-size:11px;opacity:.65}
+.tqe-badge{font-size:11px;opacity:.7;padding:1px 6px;border-radius:6px;border:1px solid rgba(128,128,128,.4);flex:0 0 auto}
+.tqe-lhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:3px}
+.tqe-lhead .tqe-label{margin-bottom:0}
+.tqe-cnt{opacity:.8}
+#tqe-search{width:100%;font-size:13px!important;height:auto!important;margin:0!important;padding:6px}
+#tqe-modal{position:absolute;inset:0;z-index:5;display:none;align-items:center;justify-content:center;
+  padding:10px;background:rgba(0,0,0,.35)}
+#tqe-modal.open{display:flex}
+#tqe-mcard{width:100%;max-height:100%;display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;
+  border:1px solid var(--SmartThemeBorderColor,#666);background:var(--SmartThemeBlurTintColor,#1e1e1e);
+  box-shadow:0 8px 30px rgba(0,0,0,.4)}
+#tqe-mtitle{font-weight:bold;font-size:14px;word-break:break-word}
+#tqe-mbody{flex:1;min-height:0;overflow-y:auto}
+#tqe-mfoot{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.tqe-mlist{display:flex;flex-direction:column;gap:6px}
+.tqe-sw{flex:0 0 auto;font-size:22px;opacity:.4;padding:6px 2px 6px 10px}
+.tqe-item.en .tqe-sw{opacity:1;color:var(--SmartThemeQuoteColor,#4caf50)}
+
+/* 상세 */
+#tqe-dbody{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+.tqe-wrap{position:relative}
+.tqe-copy,.tqe-paste,.tqe-clear{position:absolute!important;top:6px;right:6px;z-index:2;padding:3px 9px!important;font-size:12px!important}
+.tqe-paste{right:48px!important}
+.tqe-clear{right:90px!important}
+.tqe-box{white-space:pre-wrap;word-break:break-word;padding:8px 48px 8px 8px;border-radius:8px;font-size:13px;
+  line-height:1.6;background:var(--pd-bg,rgba(128,128,128,.07));border:1px solid var(--pd-bd,var(--SmartThemeBorderColor,#666));min-height:70px}
+#tqe-input,#tqe-orig{width:100%;resize:vertical;padding:8px 48px 8px 8px;border-radius:8px;font-size:13px;line-height:1.6}
+#tqe-input{min-height:120px;padding-right:136px}
+#tqe-orig{min-height:220px}
+#tqe-panel.scratch #tqe-orig{padding-right:136px}
+#tqe-panel.mono #tqe-orig,#tqe-panel.mono #tqe-input,#tqe-panel.mono #tqe-result,#tqe-panel.mono #tqe-exbox,
+#tqe-panel.mono #tqe-mbody .tqe-box{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4;font-size:12px}
+.tqe-label{font-size:11px;opacity:.7;margin-bottom:3px}
+#tqe-title,#tqe-ititle{font-size:14px;font-weight:bold;word-break:break-word}
+#tqe-ititle{display:none;margin-bottom:0}
+#tqe-ititle.open{display:block}
+.tqe-row.nowrap{flex-wrap:nowrap}
+
+/* 찾기·바꾸기 */
+#tqe-find{display:none;flex-direction:column;gap:6px;padding:6px;border-radius:8px;
+  border:1px solid var(--pd-bd,var(--SmartThemeBorderColor,#666));background:var(--pd-bg,rgba(128,128,128,.07))}
+#tqe-find.open{display:flex}
+#tqe-frow{display:none}
+#tqe-find.rep #tqe-frow{display:flex}
+#tqe-fq,#tqe-fr{flex:1 1 0;min-width:0;font-size:13px!important;margin:0!important;padding:5px 6px}
+#tqe-fq{height:auto!important}
+#tqe-frow{align-items:flex-start}
+#tqe-fr{resize:none;line-height:1.4;min-height:0!important;max-height:7.5em;overflow-y:auto;white-space:pre;overflow-x:auto}
+#tqe-panel.mono #tqe-fr{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4;font-size:12px!important}
+#tqe-fcnt{flex:0 0 auto;font-size:11px;opacity:.8;min-width:3.2em;text-align:center;white-space:nowrap}
+#tqe-fcnt.none{color:#e57373;opacity:1}
+#tqe-find .tqe-btn.sm{padding:3px 7px!important}
+.tqe-hl{position:absolute;z-index:0;overflow:hidden;pointer-events:none;color:transparent;text-shadow:none!important;display:none;
+  white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box}
+.tqe-hl.open{display:block}
+.tqe-hl mark{color:transparent;padding:0;margin:0;border-radius:2px;
+  background:color-mix(in srgb,var(--SmartThemeQuoteColor,#4caf50) 35%,transparent)}
+.tqe-hl mark.cur{background:color-mix(in srgb,var(--SmartThemeQuoteColor,#4caf50) 75%,transparent);
+  outline:2px solid var(--SmartThemeQuoteColor,#4caf50)}
+textarea.tqe-hlon{position:relative;z-index:1;background:transparent!important;background-color:transparent!important;
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--SmartThemeQuoteColor,#4caf50) 60%,transparent)}
+.tqe-lhead.top{align-items:flex-start}
+.tqe-lhead.top{margin-bottom:2px}
+.tqe-lhead.top>div:first-child{flex:1 1 auto;min-width:0}
+.tqe-rcol{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:0 0 auto}
+.tqe-nav{display:flex;gap:4px;align-items:center;flex:0 0 auto}
+#tqe-navcnt{font-size:12px;opacity:.8;min-width:38px;text-align:center}
+mark.tqe-del{background:rgba(255,99,99,.2);color:inherit;border-radius:2px;text-decoration:line-through}
+mark.tqe-rm{background:rgba(255,99,99,.38);color:inherit;border-radius:2px}
+mark.tqe-grn{background:rgba(76,175,80,.28);color:inherit;border-radius:2px}
+mark.tqe-mov{background:rgba(80,140,255,.2);color:inherit;border-radius:2px;border-bottom:1px dashed rgba(80,140,255,.85)}
+mark[data-g]{cursor:pointer}
+mark.tqe-rm.act{background:rgba(255,99,99,.6);outline:2px solid rgba(230,70,70,.95)}
+mark.tqe-grn.act{background:rgba(76,175,80,.5);outline:2px solid rgba(56,150,60,.95)}
+mark.tqe-mov.act{background:rgba(80,140,255,.45);outline:2px solid rgba(60,120,240,.95);border-bottom-color:transparent}
+.tqe-ins{display:none}
+.tqe-ins.act{display:inline}
+.tqe-ins.act::before,mark.act[data-l]::after{content:attr(data-l);display:inline-block;margin:0 3px;padding:0 6px;border-radius:9px;
+  font-size:10px;line-height:16px;font-weight:bold;color:#fff;white-space:nowrap;vertical-align:2px;text-decoration:none}
+.tqe-ins.add::before{background:#3d9a40}
+.tqe-ins.del::before{background:#d9534f}
+mark.act[data-l]::after{background:#3c78f0}
+.tqe-plain{white-space:pre-wrap;margin:2px 0}
+.tqe-ph{opacity:.6;font-style:italic}
+.tqe-hunk{position:relative;border-radius:10px;margin:2px 0}
+.tqe-hunk.cur{outline:2px solid rgba(255,180,0,.75);outline-offset:2px}
+.tqe-hbtns{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;margin:-4px 0 10px}
+.tqe-hbtns .tqe-btn{padding:2px 8px!important;font-size:11px!important;min-height:0!important;text-align:center}
+.tqe-hunk.editing .tqe-hbtns{display:none}
+.tqe-hedit{margin:4px 0 10px;display:flex;flex-direction:column;gap:6px}
+.tqe-hedit textarea{width:100%;min-height:90px;resize:vertical;padding:8px;border-radius:8px;font-size:13px;line-height:1.6}
+.tqe-hedit .tqe-row{justify-content:flex-end}
+.tqe-skipline{padding:5px 10px;border-radius:8px;border:1px dashed rgba(128,128,128,.45);font-size:12px;opacity:.65;cursor:pointer;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tqe-fold{margin:2px 0}
+.tqe-foldbar{display:block;text-align:center;font-size:12px;opacity:.6;padding:3px;border-radius:6px;cursor:pointer;
+  background:rgba(128,128,128,.1)}
+.tqe-foldtxt{display:none}
+.tqe-fold.open .tqe-foldbar{display:none}
+.tqe-fold.open .tqe-foldtxt{display:block}
+.tqe-old{white-space:pre-wrap;margin:4px 0 2px;padding:4px 8px;border-radius:8px;background:rgba(255,99,99,.13)}
+.tqe-newbox{white-space:pre-wrap;margin:4px 0 10px;padding:8px 10px;border-radius:12px;background:transparent;
+  border:1px solid rgba(128,128,128,.3);box-shadow:0 2px 8px rgba(0,0,0,.07)}
+#tqe-cmp{display:none;flex-direction:column;gap:10px}
+#tqe-cmp.open{display:flex}
+#tqe-exwrap{display:none}
+#tqe-exwrap.open{display:block}
+.tqe-exh{font-weight:bold;font-size:12px;margin:6px 0 2px;opacity:.85}
+.tqe-exh:first-child{margin-top:0}
+.tqe-exs{padding:3px 0;white-space:pre-wrap}
+`;
+
+  /* ===== src/01-start.js ===== */
+  // 이 파일들은 tools/build.js가 번호 순서대로 하나로 합침 (같은 함수 안이라 변수와 함수를 서로 바로 쓸 수 있음)
+  //  - index.js: SillyTavern 확장
+  //  - 프리셋_토글_비교.json: Tavern Helper 스크립트 (예전 방식)
+  // IS_EXT, ID, VERSION, CSS는 build.js가 맨 위에 넣어 줌
+  const P = IS_EXT ? window : window.parent; // 스크립트는 iframe 안에서 실행되므로 실리 화면은 parent
   const D = P.document;
-  const ID = 'pdiff';
+  const CLEANUP = `__${ID}Cleanup`;
+
+  // 프리셋 기능은 Tavern Helper(酒馆助手)의 것을 씀. 확장은 나중에 켜질 수도 있어서 쓸 때마다 찾기
+  const th = (name) => {
+    const f = P.TavernHelper?.[name] ?? window[name];
+    return typeof f === 'function' ? f : null;
+  };
+  const thCall = (name, ...args) => {
+    const f = th(name);
+    if (!f) throw new Error(`Tavern Helper의 ${name} 기능을 찾지 못했어요`);
+    return f(...args);
+  };
 
   // 중복 실행 방지 (이전 인스턴스 정리)
-  try { P.__pdiffCleanup?.(); } catch (e) { /* 무시 */ }
+  try { P[CLEANUP]?.(); } catch (e) { /* 무시 */ }
   D.getElementById(`${ID}-fab`)?.remove();
   D.getElementById(`${ID}-panel`)?.remove();
   D.getElementById(`${ID}-style`)?.remove();
 
-  /* ---------- 스타일 ---------- */
   const style = D.createElement('style');
   style.id = `${ID}-style`;
-  style.textContent = `
-  #${ID}-panel{position:fixed!important;top:2vh!important;left:2vw!important;right:2vw!important;bottom:auto!important;
-    width:auto!important;height:90vh!important;height:90dvh!important;max-height:none!important;
-    transform:none!important;font-size:13px;line-height:1.4;z-index:99999;display:none;flex-direction:column;gap:8px;
-    padding:12px;border-radius:12px;border:1px solid var(--SmartThemeBorderColor,#666);
-    background:var(--SmartThemeBlurTintColor,#1e1e1e);color:var(--SmartThemeBodyColor,#eee);
-    box-shadow:0 8px 30px rgba(0,0,0,.5);overflow:hidden;max-width:900px;margin:0 auto}
-  #${ID}-panel.open{display:flex}
-  #${ID}-panel *{box-sizing:border-box}
-  .${ID}-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-  .${ID}-btn{font-size:13px!important;height:auto!important;line-height:1.3!important;margin:0!important;
-    width:auto!important;padding:6px 12px;cursor:pointer}
-  .${ID}-btn{-webkit-tap-highlight-color:transparent;transition:none!important}
-  .${ID}-btn:hover,.${ID}-btn:active,.${ID}-btn:focus{background-color:var(--pd-btnbg,rgba(128,128,128,.12))!important;filter:none}
-  .${ID}-btn.on,.${ID}-btn.on:hover,.${ID}-btn.on:active,.${ID}-btn.on:focus{filter:brightness(.88);outline:1px solid var(--SmartThemeQuoteColor,#4caf50)}
-  .${ID}-btn.sm{padding:3px 9px!important;font-size:12px!important}
-  .${ID}-btn[disabled]{opacity:.35;cursor:default}
-  .${ID}-spacer{flex:1}
-  #${ID}-sel{flex:1 1 0;min-width:0;padding:6px;font-size:13px!important;height:auto!important;margin:0!important;
-    border-radius:6px}
-
-  /* 화면 전환 */
-  #${ID}-listview,#${ID}-detail{flex:1;min-height:0;display:none;flex-direction:column;gap:8px}
-  #${ID}-panel[data-view="list"] #${ID}-listview{display:flex}
-  #${ID}-panel[data-view="detail"] #${ID}-detail{display:flex}
-  #${ID}-panel:not(.scratch) .${ID}-sonly{display:none!important}
-  #${ID}-panel.scratch .${ID}-tonly{display:none!important}
-
-  /* 목록 */
-  #${ID}-list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
-  .${ID}-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:var(--pd-r,8px);cursor:pointer;
-    border:1px solid var(--pd-bd,var(--SmartThemeBorderColor,#666));background:var(--pd-bg,rgba(128,128,128,.07))}
-  .${ID}-item:active{filter:brightness(.92)}
-  .${ID}-item.marker{opacity:.55;cursor:default}
-  .${ID}-item.scr{border-style:dashed}
-  .${ID}-name{flex:1;min-width:0;word-break:break-word;font-size:14px}
-  .${ID}-draft{font-size:11px;opacity:.65}
-  .${ID}-badge{font-size:11px;opacity:.7;padding:1px 6px;border-radius:6px;border:1px solid rgba(128,128,128,.4);flex:0 0 auto}
-  .${ID}-lhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:3px}
-  .${ID}-lhead .${ID}-label{margin-bottom:0}
-  .${ID}-cnt{opacity:.8}
-  #${ID}-search{width:100%;font-size:13px!important;height:auto!important;margin:0!important;padding:6px}
-  #${ID}-modal{position:absolute;inset:0;z-index:5;display:none;align-items:center;justify-content:center;
-    padding:10px;background:rgba(0,0,0,.35)}
-  #${ID}-modal.open{display:flex}
-  #${ID}-mcard{width:100%;max-height:100%;display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;
-    border:1px solid var(--SmartThemeBorderColor,#666);background:var(--SmartThemeBlurTintColor,#1e1e1e);
-    box-shadow:0 8px 30px rgba(0,0,0,.4)}
-  #${ID}-mtitle{font-weight:bold;font-size:14px;word-break:break-word}
-  #${ID}-mbody{flex:1;min-height:0;overflow-y:auto}
-  #${ID}-mfoot{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
-  .${ID}-mlist{display:flex;flex-direction:column;gap:6px}
-  .${ID}-sw{flex:0 0 auto;font-size:22px;opacity:.4;padding:6px 2px 6px 10px}
-  .${ID}-item.en .${ID}-sw{opacity:1;color:var(--SmartThemeQuoteColor,#4caf50)}
-
-  /* 상세 */
-  #${ID}-dbody{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
-  .${ID}-wrap{position:relative}
-  .${ID}-copy,.${ID}-paste,.${ID}-clear{position:absolute!important;top:6px;right:6px;z-index:2;padding:3px 9px!important;font-size:12px!important}
-  .${ID}-paste{right:48px!important}
-  .${ID}-clear{right:90px!important}
-  .${ID}-box{white-space:pre-wrap;word-break:break-word;padding:8px 48px 8px 8px;border-radius:8px;font-size:13px;
-    line-height:1.6;background:var(--pd-bg,rgba(128,128,128,.07));border:1px solid var(--pd-bd,var(--SmartThemeBorderColor,#666));min-height:70px}
-  #${ID}-input,#${ID}-orig{width:100%;resize:vertical;padding:8px 48px 8px 8px;border-radius:8px;font-size:13px;line-height:1.6}
-  #${ID}-input{min-height:120px;padding-right:136px}
-  #${ID}-orig{min-height:220px}
-  #${ID}-panel.scratch #${ID}-orig{padding-right:136px}
-  #${ID}-panel.mono #${ID}-orig,#${ID}-panel.mono #${ID}-input,#${ID}-panel.mono #${ID}-result,#${ID}-panel.mono #${ID}-exbox,
-  #${ID}-panel.mono #${ID}-mbody .${ID}-box{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4;font-size:12px}
-  .${ID}-label{font-size:11px;opacity:.7;margin-bottom:3px}
-  #${ID}-title,#${ID}-ititle{font-size:14px;font-weight:bold;word-break:break-word}
-  #${ID}-ititle{display:none;margin-bottom:0}
-  #${ID}-ititle.open{display:block}
-  .${ID}-row.nowrap{flex-wrap:nowrap}
-
-  /* 찾기·바꾸기 */
-  #${ID}-find{display:none;flex-direction:column;gap:6px;padding:6px;border-radius:8px;
-    border:1px solid var(--pd-bd,var(--SmartThemeBorderColor,#666));background:var(--pd-bg,rgba(128,128,128,.07))}
-  #${ID}-find.open{display:flex}
-  #${ID}-frow{display:none}
-  #${ID}-find.rep #${ID}-frow{display:flex}
-  #${ID}-fq,#${ID}-fr{flex:1 1 0;min-width:0;font-size:13px!important;margin:0!important;padding:5px 6px}
-  #${ID}-fq{height:auto!important}
-  #${ID}-frow{align-items:flex-start}
-  #${ID}-fr{resize:none;line-height:1.4;min-height:0!important;max-height:7.5em;overflow-y:auto;white-space:pre;overflow-x:auto}
-  #${ID}-panel.mono #${ID}-fr{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4;font-size:12px!important}
-  #${ID}-fcnt{flex:0 0 auto;font-size:11px;opacity:.8;min-width:3.2em;text-align:center;white-space:nowrap}
-  #${ID}-fcnt.none{color:#e57373;opacity:1}
-  #${ID}-find .${ID}-btn.sm{padding:3px 7px!important}
-  .${ID}-hl{position:absolute;z-index:0;overflow:hidden;pointer-events:none;color:transparent;text-shadow:none!important;display:none;
-    white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box}
-  .${ID}-hl.open{display:block}
-  .${ID}-hl mark{color:transparent;padding:0;margin:0;border-radius:2px;
-    background:color-mix(in srgb,var(--SmartThemeQuoteColor,#4caf50) 35%,transparent)}
-  .${ID}-hl mark.cur{background:color-mix(in srgb,var(--SmartThemeQuoteColor,#4caf50) 75%,transparent);
-    outline:2px solid var(--SmartThemeQuoteColor,#4caf50)}
-  textarea.${ID}-hlon{position:relative;z-index:1;background:transparent!important;background-color:transparent!important;
-    box-shadow:0 0 0 2px color-mix(in srgb,var(--SmartThemeQuoteColor,#4caf50) 60%,transparent)}
-  .${ID}-lhead.top{align-items:flex-start}
-  .${ID}-lhead.top{margin-bottom:2px}
-  .${ID}-lhead.top>div:first-child{flex:1 1 auto;min-width:0}
-  .${ID}-rcol{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:0 0 auto}
-  .${ID}-nav{display:flex;gap:4px;align-items:center;flex:0 0 auto}
-  #${ID}-navcnt{font-size:12px;opacity:.8;min-width:38px;text-align:center}
-  mark.${ID}-del{background:rgba(255,99,99,.2);color:inherit;border-radius:2px;text-decoration:line-through}
-  mark.${ID}-rm{background:rgba(255,99,99,.38);color:inherit;border-radius:2px}
-  mark.${ID}-grn{background:rgba(76,175,80,.28);color:inherit;border-radius:2px}
-  mark.${ID}-mov{background:rgba(80,140,255,.2);color:inherit;border-radius:2px;border-bottom:1px dashed rgba(80,140,255,.85)}
-  mark[data-g]{cursor:pointer}
-  mark.${ID}-rm.act{background:rgba(255,99,99,.6);outline:2px solid rgba(230,70,70,.95)}
-  mark.${ID}-grn.act{background:rgba(76,175,80,.5);outline:2px solid rgba(56,150,60,.95)}
-  mark.${ID}-mov.act{background:rgba(80,140,255,.45);outline:2px solid rgba(60,120,240,.95);border-bottom-color:transparent}
-  .${ID}-ins{display:none}
-  .${ID}-ins.act{display:inline}
-  .${ID}-ins.act::before,mark.act[data-l]::after{content:attr(data-l);display:inline-block;margin:0 3px;padding:0 6px;border-radius:9px;
-    font-size:10px;line-height:16px;font-weight:bold;color:#fff;white-space:nowrap;vertical-align:2px;text-decoration:none}
-  .${ID}-ins.add::before{background:#3d9a40}
-  .${ID}-ins.del::before{background:#d9534f}
-  mark.act[data-l]::after{background:#3c78f0}
-  .${ID}-plain{white-space:pre-wrap;margin:2px 0}
-  .${ID}-ph{opacity:.6;font-style:italic}
-  .${ID}-hunk{position:relative;border-radius:10px;margin:2px 0}
-  .${ID}-hunk.cur{outline:2px solid rgba(255,180,0,.75);outline-offset:2px}
-  .${ID}-hbtns{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;margin:-4px 0 10px}
-  .${ID}-hbtns .${ID}-btn{padding:2px 8px!important;font-size:11px!important;min-height:0!important;text-align:center}
-  .${ID}-hunk.editing .${ID}-hbtns{display:none}
-  .${ID}-hedit{margin:4px 0 10px;display:flex;flex-direction:column;gap:6px}
-  .${ID}-hedit textarea{width:100%;min-height:90px;resize:vertical;padding:8px;border-radius:8px;font-size:13px;line-height:1.6}
-  .${ID}-hedit .${ID}-row{justify-content:flex-end}
-  .${ID}-skipline{padding:5px 10px;border-radius:8px;border:1px dashed rgba(128,128,128,.45);font-size:12px;opacity:.65;cursor:pointer;
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .${ID}-fold{margin:2px 0}
-  .${ID}-foldbar{display:block;text-align:center;font-size:12px;opacity:.6;padding:3px;border-radius:6px;cursor:pointer;
-    background:rgba(128,128,128,.1)}
-  .${ID}-foldtxt{display:none}
-  .${ID}-fold.open .${ID}-foldbar{display:none}
-  .${ID}-fold.open .${ID}-foldtxt{display:block}
-  .${ID}-old{white-space:pre-wrap;margin:4px 0 2px;padding:4px 8px;border-radius:8px;background:rgba(255,99,99,.13)}
-  .${ID}-newbox{white-space:pre-wrap;margin:4px 0 10px;padding:8px 10px;border-radius:12px;background:transparent;
-    border:1px solid rgba(128,128,128,.3);box-shadow:0 2px 8px rgba(0,0,0,.07)}
-  #${ID}-cmp{display:none;flex-direction:column;gap:10px}
-  #${ID}-cmp.open{display:flex}
-  #${ID}-exwrap{display:none}
-  #${ID}-exwrap.open{display:block}
-  .${ID}-exh{font-weight:bold;font-size:12px;margin:6px 0 2px;opacity:.85}
-  .${ID}-exh:first-child{margin-top:0}
-  .${ID}-exs{padding:3px 0;white-space:pre-wrap}
-  `;
+  style.textContent = CSS;
   D.head.appendChild(style);
 
+  /* ===== src/02-storage.js ===== */
   /* ---------- 저장소 유틸 ---------- */
   // 입력칸은 줄바꿈을 항상 \n으로 바꾸므로, 프리셋 내용과 비교할 때는 맞춰서 비교
   const norm = (s) => String(s ?? '').replace(/\r\n?/g, '\n');
@@ -369,6 +379,7 @@
     (() => { try { return JSON.parse(P.localStorage.getItem(OPT_K)) || {}; } catch (e) { return {}; } })());
   const saveOpt = () => lsSet(OPT_K, JSON.stringify(opt));
 
+  /* ===== src/03-panel.js ===== */
   /* ---------- 마법봉 메뉴 항목 ---------- */
   const fab = D.createElement('div');
   fab.id = `${ID}-fab`;
@@ -519,6 +530,7 @@
   modal.innerHTML = `<div id="${ID}-mcard"><div id="${ID}-mtitle"></div><div id="${ID}-mbody"></div><div id="${ID}-mfoot"></div></div>`;
   panel.appendChild(modal);
 
+  /* ===== src/04-diff.js ===== */
   /* ---------- 유틸 ---------- */
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function toast(type, msg) {
@@ -871,6 +883,7 @@
     return hunks.length ? renderSegments(a, hunks, false) : '(공백/줄바꿈 차이만 있어요)';
   }
 
+  /* ===== src/05-preset.js ===== */
   /* ---------- 테마 따라가기 ---------- */
   function applyTheme() {
     try {
@@ -899,13 +912,13 @@
   const MARKER_IDS = new Set(['worldInfoBefore', 'personaDescription', 'charDescription', 'charPersonality',
     'scenario', 'worldInfoAfter', 'dialogueExamples', 'chatHistory']);
   const isMarker = (p) => {
-    try { if (typeof isPresetPlaceholderPrompt === 'function') return isPresetPlaceholderPrompt(p); } catch (e) { /* 무시 */ }
+    try { const f = th('isPresetPlaceholderPrompt'); if (f) return f(p); } catch (e) { /* 무시 */ }
     return MARKER_IDS.has(p.id) || p.marker === true;
   };
 
-  const loadedName = () => { try { return getLoadedPresetName?.() || ''; } catch (e) { return ''; } };
+  const loadedName = () => { try { return thCall('getLoadedPresetName') || ''; } catch (e) { return ''; } };
   // 지금 쓰고 있는 프리셋이면 'in_use'(화면에 보이는 상태, 저장 안 한 수정 포함)에서 읽기
-  const readPreset = async (name) => getPreset(name && name === loadedName() ? 'in_use' : name);
+  const readPreset = async (name) => thCall('getPreset', name && name === loadedName() ? 'in_use' : name);
   // 순서 목록에만 있고 실제로는 없는 토글은 빈 값으로 올 수 있어서 거르기
   const allPrompts = (pr) => [...(pr.prompts || []), ...(pr.prompts_unused || [])].filter(Boolean);
   const samePrompt = (x, target) => (target.id !== undefined ? x.id === target.id : x.name === target.name);
@@ -921,8 +934,8 @@
       fn(findPrompt(pr, target));
       return pr;
     };
-    if (typeof updatePresetWith === 'function') await updatePresetWith(name, edit);
-    else await replacePreset(name, edit(await getPreset(name)));
+    if (th('updatePresetWith')) await thCall('updatePresetWith', name, edit);
+    else await thCall('replacePreset', name, edit(await thCall('getPreset', name)));
   }
   // fn은 값을 '설정'만 하는 함수여야 함 (두 번 실행될 수 있음)
   // 지금 쓰고 있는 프리셋이면 파일과 'in_use' 둘 다 반영 → 바로 적용 + 실리의 저장 안 된 다른 수정도 유지
@@ -931,7 +944,7 @@
   async function writePrompt(name, target, fn) {
     if (name === 'in_use') { await writeOne(name, target, fn); return false; }
     const live = name === loadedName();
-    const inFile = !live || allPrompts(await getPreset(name)).some((x) => samePrompt(x, target));
+    const inFile = !live || allPrompts(await thCall('getPreset', name)).some((x) => samePrompt(x, target));
     if (inFile) await writeOne(name, target, fn);
     if (live && name === loadedName()) await writeOne('in_use', target, fn);
     else if (!inFile) throw new Error('저장하는 동안 프리셋이 바뀌었어요');
@@ -941,7 +954,7 @@
 
   async function fillPresetNames() {
     let names = [];
-    try { names = getPresetNames(); } catch (e) { console.error('[pdiff] getPresetNames 실패', e); }
+    try { names = thCall('getPresetNames'); } catch (e) { console.error('[pdiff] getPresetNames 실패', e); }
     // 'in_use'(지금 쓰는 설정)는 불러온 프리셋과 같은 것이라 목록에서 빼기
     // (예전 버전에서 in_use를 골라 쓰던 초안이 남아 있으면 꺼낼 수 있게 보여주기)
     const oldDraft = Object.keys(meta).some((k) => k.startsWith(`${WS_PFX}in_use::`) && meta[k].d);
@@ -1088,11 +1101,13 @@
     if (!shown) {
       const msg = D.createElement('div');
       msg.style.cssText = 'opacity:.7;padding:6px 2px';
-      msg.textContent = !prompts.length ? '토글이 없어요' : q ? '검색 결과가 없어요' : '해당하는 토글이 없어요';
+      msg.textContent = !th('getPresetNames') ? '프리셋을 읽으려면 Tavern Helper(酒馆助手) 확장이 필요해요. 설치하고 켠 뒤에 다시 열어 주세요. 자유 비교는 그대로 쓸 수 있어요'
+        : !prompts.length ? '토글이 없어요' : q ? '검색 결과가 없어요' : '해당하는 토글이 없어요';
       list.appendChild(msg);
     }
   }
 
+  /* ===== src/06-edit.js ===== */
   /* ---------- 토글별 작업환경 (수정 중 내용 보존) ---------- */
   // 토글마다 독립적으로: 수정 중인 내용, 비교 입력, 비교/추출 열림 상태, 되돌리기 기록
   const LSK = WS_PFX;
@@ -1277,6 +1292,7 @@
     renderSrc();
   }
 
+  /* ===== src/07-popup.js ===== */
   /* ---------- 팝업 ---------- */
   function openModal(title, body, buttons) {
     $('mtitle').textContent = title;
@@ -1397,7 +1413,7 @@
   // 지금 없는 프리셋/토글의 데이터인지 (확인할 수 없으면 남겨둠)
   function makeExistsCheck() {
     let names = [];
-    try { names = getPresetNames(); } catch (e) { return () => true; }
+    try { names = thCall('getPresetNames'); } catch (e) { return () => true; }
     const ids = {};
     return (k) => {
       const rest = k.startsWith(LSK) ? k.slice(LSK.length) : k.slice(VK.length);
@@ -1409,7 +1425,7 @@
       if (!names.includes(pn)) return false;
       if (!ids[pn]) {
         try {
-          ids[pn] = new Set(allPrompts(getPreset(pn === loadedName() ? 'in_use' : pn)).map((x) => String(x.id ?? x.name)));
+          ids[pn] = new Set(allPrompts(thCall('getPreset', pn === loadedName() ? 'in_use' : pn)).map((x) => String(x.id ?? x.name)));
         } catch (e) { return true; }
       }
       return ids[pn].has(id);
@@ -1418,7 +1434,7 @@
 
   async function openCleanup() {
     await bigLoaded;
-    openModal('보관 데이터 정리', '<div class="pdiff-label">확인하는 중…</div>', [{ label: '닫기', onClick: closeModal }]);
+    openModal('보관 데이터 정리', `<div class="${ID}-label">확인하는 중…</div>`, [{ label: '닫기', onClick: closeModal }]);
     await metaRefresh();
     const keys = Object.keys(meta);
     const sum = (ks) => ks.reduce((a, k) => a + (meta[k]?.n || 0), 0);
@@ -1437,7 +1453,7 @@
     info.className = `${ID}-label`;
     info.style.cssText = 'font-size:12px;margin-bottom:4px';
     info.innerHTML = `보관 중: 약 <b>${fmtSize(sum(keys))}</b> · 작업 내용 ${wsN}개 · 저장 이력 토글 ${keys.length - wsN}개<br>`
-      + `${useIdb ? '브라우저의 이 스크립트 전용 저장소(IndexedDB)에 있어요. 실리 동작에는 영향이 없어요.' : '브라우저 localStorage에 있어요.'}`;
+      + `${useIdb ? '브라우저의 이 스크립트 전용 저장소(IndexedDB)에 있어요. 실리 동작에는 영향이 없어요.' : '브라우저 localStorage에 있어요.'}<br>버전 ${VERSION}`;
     wrap.appendChild(info);
 
     const addAction = (title, desc, count, run) => {
@@ -1473,6 +1489,7 @@
     openModal('보관 데이터 정리', wrap, [{ label: '닫기', onClick: closeModal }]);
   }
 
+  /* ===== src/08-detail.js ===== */
   /* ---------- 저장 (확인 후 적용) ---------- */
   function doSave() {
     if (!current || isScratch(current)) return;
@@ -1689,6 +1706,7 @@
     $('list').scrollTop = st;
   }
 
+  /* ===== src/09-compare.js ===== */
   /* ---------- 비교 표시 / 부분 적용 / 이동 ---------- */
   let last = null;   // 마지막으로 그린 비교 결과 {a, b, hunks, added, removed}
   let navIdx = -1;   // 지금 보고 있는 바뀐 곳 번호
@@ -1952,10 +1970,16 @@
     };
   });
 
+  /* ===== src/10-events.js ===== */
   /* ---------- 이벤트 ---------- */
   const closePanel = () => { closeModal(); saveWorkspace(); panel.classList.remove('open'); };
 
+  let warnedOld = false;
   fab.onclick = async () => {
+    if (IS_EXT && !warnedOld && ID !== 'pdiff' && D.getElementById('pdiff-fab')) {
+      warnedOld = true;
+      toast('warning', "예전 스크립트 버전도 켜져 있어요. Tavern Helper 스크립트 목록에서 '프리셋 토글 비교'를 꺼 주세요. 쓰던 내용은 그대로 이어져요");
+    }
     applyTheme();
     renderOptButtons();
     panel.classList.add('open');
@@ -2018,6 +2042,7 @@
     other?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
 
+  /* ===== src/11-find.js ===== */
   /* ---------- 찾기·바꾸기 ---------- */
   // 편집칸(또는 비교 칸) 뒤에 같은 모양의 층을 깔고, 찾은 곳만 칠해서 글자 아래로 비쳐 보이게 해요.
   const fState = { open: false, key: 'orig', caseSens: false, matches: [], cur: -1, timer: null, ro: null, ran: null };
@@ -2295,6 +2320,7 @@
     el.dispatchEvent(new P.Event('input', { bubbles: true }));
   });
 
+  /* ===== src/12-end.js ===== */
   $('orig').addEventListener('input', () => { histSchedule(); wsSchedule(); updateDiff(); });
   $('input').addEventListener('input', () => { wsSchedule(); updateDiff(); });
 
@@ -2409,10 +2435,13 @@
     fab.remove();
     panel.remove();
     style.remove();
-    if (P.__pdiffCleanup === cleanup) delete P.__pdiffCleanup;
+    if (P[CLEANUP] === cleanup) delete P[CLEANUP];
   };
-  P.__pdiffCleanup = cleanup;
-  window.addEventListener('pagehide', cleanup);
+  P[CLEANUP] = cleanup;
+  // 스크립트는 iframe이 닫히면 끝. 확장은 화면이 그대로 돌아올 수 있으므로(휴대폰의 뒤로 가기 등) 저장만
+  window.addEventListener('pagehide', IS_EXT ? () => saveWorkspace() : cleanup);
+  // 휴대폰에서 다른 앱으로 넘어가면 바로 닫힐 수 있어서 그때도 저장
+  if (IS_EXT) D.addEventListener('visibilitychange', () => { if (D.visibilityState === 'hidden') saveWorkspace(); });
 
   renderOptButtons();
 })();

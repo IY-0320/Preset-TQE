@@ -1,12 +1,17 @@
-// Browser tests for src/script.js with mocked Tavern Helper / SillyTavern globals.
-// Usage: node tests/run.js [part of a scenario name]   (needs the `playwright` package and a Chromium build)
+// Browser tests with mocked Tavern Helper / SillyTavern globals.
+// Usage: node tests/run.js [--script] [part of a scenario name]
+//   default: the extension build,  --script: the Tavern Helper script build
+// Needs the `playwright` package and a Chromium build.
 // Each scenario runs in a fresh browser context, so localStorage / IndexedDB start empty.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const SCRIPT = fs.readFileSync(path.join(__dirname, '..', 'src', 'script.js'), 'utf8');
+const EXT = !process.argv.includes('--script');
+const ONLY = process.argv.slice(2).find((a) => !a.startsWith('--'));
+// Both builds use the same element ids here so every scenario can run against either one.
+const SCRIPT = require('../tools/build.js').bundle({ ext: EXT, id: 'pdiff' });
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'pdiff-test-'));
 let failed = 0, passed = 0;
 
@@ -78,9 +83,9 @@ async function openPage(browser, { presets = PRESETS, loaded = 'A', css = '', be
       window.toastr = { success: t('S:'), error: t('E:'), info: t('I:'), warning: t('W:') };
       window.getPresetNames = () => ['in_use', ...Object.keys(window.__files)]; // same order as Tavern Helper
       window.getLoadedPresetName = () => window.__loaded || loaded;
-      window.getPreset = (n) => clone(n === 'in_use' ? window.__inuse : window.__files[n]);
+      const getP = window.getPreset = (n) => clone(n === 'in_use' ? window.__inuse : window.__files[n]);
       window.updatePresetWith = async (n, f) => {
-        const p = f(window.getPreset(n));
+        const p = f(getP(n));
         // like Tavern Helper: memory changes first, then the server request
         if (n === 'in_use') window.__inuse = p;
         else {
@@ -91,7 +96,15 @@ async function openPage(browser, { presets = PRESETS, loaded = 'A', css = '', be
         return p;
       };
     }, [presets, loaded]);
-    await pg.addScriptTag({ content: SCRIPT });
+    if (EXT) {
+      // An extension only sees Tavern Helper through window.TavernHelper, and is loaded as a module.
+      await pg.evaluate(() => {
+        window.TavernHelper = {};
+        for (const n of ['getPresetNames', 'getLoadedPresetName', 'getPreset', 'updatePresetWith']) { window.TavernHelper[n] = window[n]; delete window[n]; }
+      });
+      await pg.addScriptTag({ content: SCRIPT, type: 'module' });
+      await pg.waitForSelector('#pdiff-panel', { state: 'attached' });
+    } else await pg.addScriptTag({ content: SCRIPT });
   };
   if (before) await before(pg);
   await pg.install();
@@ -105,7 +118,7 @@ async function openPage(browser, { presets = PRESETS, loaded = 'A', css = '', be
 }
 
 function scenario(browser, name, fn, opts) {
-  if (process.argv[2] && !name.includes(process.argv[2])) return;
+  if (ONLY && !name.includes(ONLY)) return;
   queue.push(() => buf.run([`\n# ${name}`], async () => {
     const pg = await openPage(browser, opts);
     try { await fn(pg); } catch (e) { check(`${name} threw`, false, e.message); }
@@ -434,6 +447,6 @@ async function runAll() {
   await runAll();
   await browser.close();
   fs.rmSync(TMP, { recursive: true, force: true });
-  console.log(`\n${passed} passed, ${failed} failed`);
+  console.log(`\n[${EXT ? 'extension' : 'script'}] ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();

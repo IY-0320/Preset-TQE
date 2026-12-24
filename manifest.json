@@ -1,0 +1,10 @@
+{
+    "display_name": "TQE · 프리셋 토글 비교",
+    "loading_order": 110,
+    "js": "index.js",
+    "author": "IY-0320",
+    "version": "1.0.0",
+    "homePage": "https://github.com/IY-0320/Preset-TQE",
+    "auto_update": true,
+    "minimum_client_version": "1.13.0"
+}
