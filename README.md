@@ -136,7 +136,7 @@ SillyTavern **Tavern Helper(酒馆助手) 스크립트**입니다. 프리셋 토
 - `Ctrl + S`: 저장합니다.
 - `Esc`: 팝업 닫기 → 찾기 닫기 → 뒤로 → 패널 닫기 순으로 동작합니다.
 - `Ctrl + Z` / `Ctrl + Y`: 편집칸에서 되돌리기 / 다시 실행입니다.
-- `Tab`: 줄 단위 모드에서 들여쓰기합니다.
+- `Tab`: 줄 단위 모드에서 들여쓰기합니다. 여러 줄을 고르면 고른 줄을 모두 들여씁니다.
 
 ---
 
@@ -160,7 +160,7 @@ SillyTavern **Tavern Helper(酒馆助手) 스크립트**입니다. 프리셋 토
 - `프리셋_토글_비교.json`: 실리에 가져오는 파일입니다 (`src/script.js`로 만들어집니다).
 - `src/script.js`: 스크립트 원본입니다. 수정은 여기서 합니다.
 - `tools/build.py`: `src/script.js`로 가져오기용 JSON을 만듭니다.
-- `tests/run.js`: 실리 없이 브라우저에서 기능을 확인하는 자동 테스트입니다.
+- `tests/run.js`, `tests/regressions.js`: 실리 없이 브라우저에서 기능을 확인하는 자동 테스트입니다.
 - `CHANGELOG.md`: 바뀐 내용 기록입니다.
 - `notes/PRESET-TQE.md`: 작업 기록입니다. 다른 세션에서 이어서 작업할 때 먼저 읽는 파일입니다.
 - `CLAUDE.md`: 새 세션이 자동으로 읽는 안내판입니다. 작업 기록 파일을 가리킵니다.

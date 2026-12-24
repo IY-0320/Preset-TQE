@@ -114,7 +114,7 @@
   #${ID}-fcnt{flex:0 0 auto;font-size:11px;opacity:.8;min-width:3.2em;text-align:center;white-space:nowrap}
   #${ID}-fcnt.none{color:#e57373;opacity:1}
   #${ID}-find .${ID}-btn.sm{padding:3px 7px!important}
-  .${ID}-hl{position:absolute;z-index:0;overflow:hidden;pointer-events:none;color:transparent;display:none;
+  .${ID}-hl{position:absolute;z-index:0;overflow:hidden;pointer-events:none;color:transparent;text-shadow:none!important;display:none;
     white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box}
   .${ID}-hl.open{display:block}
   .${ID}-hl mark{color:transparent;padding:0;margin:0;border-radius:2px;
@@ -176,117 +176,167 @@
   D.head.appendChild(style);
 
   /* ---------- 저장소 유틸 ---------- */
+  // 입력칸은 줄바꿈을 항상 \n으로 바꾸므로, 프리셋 내용과 비교할 때는 맞춰서 비교
+  const norm = (s) => String(s ?? '').replace(/\r\n?/g, '\n');
+  const VER_MAX = 20; // 토글마다 보관하는 저장 이력 최대 개수
   let warnedStore = false;
   function lsSet(k, v) {
     try { P.localStorage.setItem(k, v); return true; } catch (e) { return false; }
   }
-  function warnStore() {
+  function warnStore(e) {
     if (warnedStore) return;
     warnedStore = true;
-    toast('warning', '브라우저 저장공간이 부족해서 수정 중인 내용을 보관하지 못했어요. 저장하거나 복사해 두세요');
+    const why = !e || e.name === 'QuotaExceededError' ? '브라우저 저장공간이 부족해서' : '브라우저 저장소에 문제가 생겨서';
+    toast('warning', `${why} 수정 중인 내용을 보관하지 못했어요. 저장하거나 복사해 두세요`);
   }
 
   // 큰 데이터(작업 내용, 저장 이력)는 IndexedDB에 보관 (localStorage는 5MB 정도라 큰 파일이면 금방 참)
   // 시작할 때는 작은 목록(meta)만 읽고, 실제 내용은 토글을 열 때 그 토글 것만 읽음
   // IndexedDB를 못 쓰는 환경이면 localStorage로
-  const WS_PFX = 'pdiff:ws:', VER_PFX = 'pdiff:ver:', META_K = '__meta';
+  // 목록 항목도 토글마다 따로 저장해서(META_PFX + key), 탭을 여러 개 열어도 서로의 목록을 덮어쓰지 않음
+  const WS_PFX = 'pdiff:ws:', VER_PFX = 'pdiff:ver:', META_PFX = '__m:';
   const big = {};  // 읽어온 내용
   let meta = {};   // key → {n: 대략 크기(바이트), t: 마지막 저장 시각, d: 수정 중 여부}
+  const unsaved = new Set(); // 아직 저장소에 쓰지 못한 key (이동안은 big의 내용이 최신)
   let useIdb = true;
   let idbP = null;
   function idbOpen() {
     if (!idbP) {
-      idbP = new Promise((res, rej) => {
+      const p = new Promise((res, rej) => {
         const r = P.indexedDB.open('pdiff', 1);
         r.onupgradeneeded = () => r.result.createObjectStore('kv');
-        r.onsuccess = () => res(r.result);
+        r.onsuccess = () => {
+          const db = r.result;
+          // 브라우저가 연결을 끊으면(휴대폰에서 뒤로 보냈을 때 등) 다음에 새로 연결
+          db.onclose = () => { if (idbP === p) idbP = null; };
+          db.onversionchange = () => { db.close(); if (idbP === p) idbP = null; };
+          res(db);
+        };
         r.onerror = () => rej(r.error);
       });
+      idbP = p;
+      p.catch(() => { if (idbP === p) idbP = null; });
     }
     return idbP;
   }
-  async function idbRun(mode, fn) {
-    const db = await idbOpen();
-    return new Promise((res, rej) => {
-      const tx = db.transaction('kv', mode);
-      const req = fn(tx.objectStore('kv'));
-      tx.oncomplete = () => res(req && req.result);
-      tx.onerror = () => rej(tx.error);
-      tx.onabort = () => rej(tx.error);
-    });
+  // 연결이 끊겨서 실패하면 새로 연결해서 한 번 더 시도 (fn은 두 번 실행되어도 되는 것이어야 함)
+  async function idbRun(mode, fn, retry = true) {
+    const p = idbOpen();
+    try {
+      const db = await p;
+      return await new Promise((res, rej) => {
+        const tx = db.transaction('kv', mode);
+        const req = fn(tx.objectStore('kv'));
+        tx.oncomplete = () => res(req && req.result);
+        tx.onerror = () => rej(tx.error);
+        tx.onabort = () => rej(tx.error);
+      });
+    } catch (e) {
+      if (idbP === p) idbP = null;
+      p.then((db) => db.close()).catch(() => { /* 무시 */ });
+      if (!retry || e?.name === 'QuotaExceededError') throw e;
+      return idbRun(mode, fn, false);
+    }
   }
   const sizeOf = (v) => (typeof v === 'string' ? v.length * 2
     : Array.isArray(v) ? v.reduce((a, x) => a + sizeOf(x), 0)
     : v && typeof v === 'object' ? Object.values(v).reduce((a, x) => a + sizeOf(x), 0) : 8);
   function metaOf(k, v, t = Date.now()) {
     let d = false;
-    if (k.startsWith(WS_PFX) && v) d = k === `${WS_PFX}__scratch` ? !!(v.draft || v.input) : v.draft !== v.base;
+    if (k.startsWith(WS_PFX) && v) d = k === `${WS_PFX}__scratch` ? !!(v.draft || v.input) : v.draft !== norm(v.base);
     return { n: sizeOf(v), t, d };
   }
-  let metaTimer = null;
-  function metaSave() {
-    clearTimeout(metaTimer);
-    metaTimer = setTimeout(() => {
-      if (useIdb) idbRun('readwrite', (s) => s.put(meta, META_K)).catch(() => { /* 무시 */ });
-    }, 300);
-  }
-  const isOurLsKey = (k) => k && (k.startsWith(WS_PFX) || k.startsWith(VER_PFX));
-  const bigLoaded = (async () => {
-    try {
-      const m = await idbRun('readonly', (s) => s.get(META_K));
-      if (m) meta = m;
-      else {
-        // 처음 한 번만: 이미 보관된 데이터로 목록 만들기
-        await idbRun('readonly', (s) => {
-          const r = s.openCursor();
+  const isOurKey = (k) => typeof k === 'string' && (k.startsWith(WS_PFX) || k.startsWith(VER_PFX));
+
+  // 저장소에 실제로 있는 것과 목록(meta) 맞추기. 목록에 빠진 것은 내용을 읽어서 채움
+  async function metaSync() {
+    const range = P.IDBKeyRange.bound(META_PFX, `${META_PFX}\uffff`);
+    let keys, mk, mv;
+    await idbRun('readonly', (s) => { keys = s.getAllKeys(); mk = s.getAllKeys(range); mv = s.getAll(range); return null; });
+    const m = {};
+    const data = new Set(keys.result.filter(isOurKey));
+    mk.result.forEach((k, i) => { const key = k.slice(META_PFX.length); if (data.has(key)) m[key] = mv.result[i]; });
+    const miss = [...data].filter((k) => !m[k]);
+    if (miss.length || keys.result.includes('__meta')) {
+      await idbRun('readwrite', (s) => {
+        miss.forEach((k) => {
+          const r = s.get(k);
           r.onsuccess = () => {
-            const c = r.result;
-            if (!c) return;
-            if (c.key !== META_K) {
-              const v = c.value;
-              const t = Array.isArray(v) && v.length ? v[v.length - 1].t : Date.now();
-              meta[c.key] = metaOf(c.key, v, t);
-            }
-            c.continue();
+            const v = r.result;
+            if (v === undefined) return;
+            m[k] = metaOf(k, v, Array.isArray(v) && v.length ? v[v.length - 1].t : Date.now());
+            s.put(m[k], META_PFX + k);
           };
-          return null;
         });
-        await idbRun('readwrite', (s) => s.put(meta, META_K));
-      }
-      // 예전 버전이 localStorage에 남긴 것은 옮기고 지워서 자리 비우기
-      const old = [];
-      for (let i = 0; i < P.localStorage.length; i++) { const k = P.localStorage.key(i); if (isOurLsKey(k)) old.push(k); }
-      for (const k of old) {
-        try {
-          if (!(k in meta)) {
-            const v = JSON.parse(P.localStorage.getItem(k));
-            await idbRun('readwrite', (s) => s.put(v, k));
-            meta[k] = metaOf(k, v);
-            metaSave();
-          }
-          P.localStorage.removeItem(k);
-        } catch (e) { /* 이 항목은 그대로 둠 */ }
-      }
+        s.delete('__meta'); // 예전 버전의 통째 목록
+        return null;
+      });
+    }
+    unsaved.forEach((k) => { if (k in meta) m[k] = meta[k]; else delete m[k]; });
+    meta = m;
+  }
+
+  // big의 지금 내용을 저장소에 쓰기 (내용과 목록 항목을 한 번에)
+  function writeKey(k) {
+    unsaved.add(k);
+    const v = big[k];
+    return idbRun('readwrite', (s) => {
+      if (big[k]) { s.put(big[k], k); s.put(meta[k], META_PFX + k); } else { s.delete(k); s.delete(META_PFX + k); }
+      return null;
+    }).then(() => { if (big[k] === v) unsaved.delete(k); warnedStore = false;
+      try { P.localStorage.removeItem(k); } catch (e) { /* 무시 */ } // 옮기지 못하고 남아 있던 옛 내용이 다음에 이기지 않게
+    });
+  }
+
+  const bigLoaded = (async () => {
+    const old = [];
+    try {
+      for (let i = 0; i < P.localStorage.length; i++) { const k = P.localStorage.key(i); if (isOurKey(k)) old.push(k); }
+    } catch (e) { /* 무시 */ }
+    const lsGet = (k) => JSON.parse(P.localStorage.getItem(k));
+    try {
+      await metaSync();
     } catch (e) {
       useIdb = false;
       console.warn('[pdiff] IndexedDB를 쓸 수 없어서 localStorage를 사용해요', e);
       meta = {};
-      for (let i = 0; i < P.localStorage.length; i++) {
-        const k = P.localStorage.key(i);
-        if (!isOurLsKey(k)) continue;
-        try { const v = JSON.parse(P.localStorage.getItem(k)); big[k] = v; meta[k] = metaOf(k, v); } catch (_) { /* 무시 */ }
-      }
+      for (const k of old) { try { big[k] = lsGet(k); meta[k] = metaOf(k, big[k]); } catch (_) { /* 무시 */ } }
+      return;
+    }
+    // localStorage에 있는 것(예전 버전, 또는 IndexedDB가 안 되던 때 쓴 것)은 더 최신이므로 옮기고 지우기
+    for (const k of old) {
+      try {
+        let v = lsGet(k);
+        if (k.startsWith(VER_PFX)) {
+          const had = (await idbRun('readonly', (s) => s.get(k))) || [];
+          const seen = new Set();
+          v = [...had, ...v].sort((x, y) => x.t - y.t)
+            .filter((x) => { const id = `${x.t}\u0000${x.text}`; return !seen.has(id) && seen.add(id); }).slice(-VER_MAX);
+        }
+        big[k] = v;
+        meta[k] = metaOf(k, v);
+        await writeKey(k);
+        P.localStorage.removeItem(k);
+      } catch (e) { /* 이 항목은 그대로 둠 */ }
     }
   })();
-  // 필요할 때 그 항목만 읽어오기
+  // 다른 탭에서 바뀐 것까지 목록에 반영
+  async function metaRefresh() {
+    await bigLoaded;
+    if (useIdb) try { await metaSync(); } catch (e) { console.warn('[pdiff] 목록을 새로 읽지 못했어요', e); }
+  }
+  // 필요할 때 그 항목만 읽어오기 (다른 탭에서 바꿨을 수 있어서 매번 새로 읽음). 읽지 못하면 undefined
   async function bigLoad(k) {
     await bigLoaded;
-    if (k in big) return big[k];
-    if (useIdb && k in meta) {
-      try { big[k] = (await idbRun('readonly', (s) => s.get(k))) ?? null; } catch (e) { big[k] = null; }
-      return big[k];
+    if (!useIdb || unsaved.has(k)) return big[k] ?? null;
+    try {
+      const v = (await idbRun('readonly', (s) => s.get(k))) ?? null;
+      if (!unsaved.has(k)) big[k] = v;
+      return big[k] ?? null;
+    } catch (e) {
+      console.error('[pdiff] 읽기 실패', e);
+      return undefined;
     }
-    return null;
   }
   // 이미 읽어온 것만 (bigLoad 후에 사용)
   const bigGet = (k) => big[k] ?? null;
@@ -295,8 +345,11 @@
     big[k] = v;
     meta[k] = metaOf(k, v);
     if (useIdb) {
-      idbRun('readwrite', (s) => s.put(v, k)).catch((e) => { console.error('[pdiff] 저장 실패', e); warnStore(); });
-      metaSave();
+      writeKey(k).catch((e) => { 
+        console.error('[pdiff] 저장 실패', e);
+        warnStore(e);
+        try { if (big[k] && P.localStorage.getItem(k) !== null) lsSet(k, JSON.stringify(big[k])); } catch (_) { /* 무시 */ }
+      });
       return true;
     }
     if (lsSet(k, JSON.stringify(v))) return true;
@@ -306,12 +359,9 @@
   function bigDel(k) {
     delete big[k];
     delete meta[k];
-    if (useIdb) {
-      idbRun('readwrite', (s) => s.delete(k)).catch(() => { /* 무시 */ });
-      metaSave();
-    } else try { P.localStorage.removeItem(k); } catch (e) { /* 무시 */ }
+    if (useIdb) writeKey(k).catch((e) => { console.error('[pdiff] 지우기 실패', e); });
+    else try { P.localStorage.removeItem(k); } catch (e) { /* 무시 */ }
   }
-
 
   // 화면 옵션 (비교 단위, 공백 무시, 목록 필터)
   const OPT_K = 'pdiff:opt';
@@ -599,23 +649,32 @@
     // 이동 찾기: 한쪽에서 사라진 구절(2단어 이상, 또는 8글자 이상 한 단어)이 다른 쪽 변경 안에 그대로 있으면
     const words = (T, idx) => idx.filter((i) => T[i].m === 'ch' && isWord(T[i].v));
     let movN = 0;
-    const findMove = (ST, sIdx, DT, dBlocks) => {
-      const sw = words(ST, sIdx);
-      if (!sw.length || (sw.length < 2 && Array.from(ST[sw[0]].v).length < 8)) return;
-      const key = sw.map((i) => ST[i].v);
-      for (const db of dBlocks) {
-        const dw = words(DT, db);
-        for (let s = 0; s + key.length <= dw.length; s++) {
-          if (!key.every((k, q) => DT[dw[s + q]].v === k)) continue;
-          const g = `m${movN++}`; // 옮겨진 구절의 짝 (누르면 양쪽이 함께 표시됨)
-          for (let i = sw[0]; i <= sw[sw.length - 1]; i++) Object.assign(ST[i], { m: 'mov', g });
-          for (let i = dw[s]; i <= dw[s + key.length - 1]; i++) Object.assign(DT[i], { m: 'mov', g });
-          return;
+    const findMoves = (ST, sBlocks, DT, dBlocks) => {
+      const lists = dBlocks.map((db) => words(DT, db)), idx = new Map();
+      lists.forEach((dw, bi) => dw.forEach((i) => {
+        const v = DT[i].v, l = idx.get(v);
+        if (!l) idx.set(v, [bi]); else if (l[l.length - 1] !== bi) l.push(bi);
+      }));
+      sBlocks.forEach((sIdx) => {
+        const sw = words(ST, sIdx);
+        if (!sw.length || (sw.length < 2 && Array.from(ST[sw[0]].v).length < 8)) return;
+        const key = sw.map((i) => ST[i].v);
+        for (const bi of idx.get(key[0]) || []) {
+          const dw = lists[bi];
+          for (let s = 0; s + key.length <= dw.length; s++) {
+            if (!key.every((k, q) => DT[dw[s + q]].v === k)) continue;
+            const g = `m${movN++}`;
+            for (let i = sw[0]; i <= sw[sw.length - 1]; i++) Object.assign(ST[i], { m: 'mov', g });
+            for (let i = dw[s]; i <= dw[s + key.length - 1]; i++) Object.assign(DT[i], { m: 'mov', g });
+            lists[bi] = words(DT, dBlocks[bi]);
+            return;
+          }
         }
-      }
+      });
     };
-    blocks.forEach((b) => findMove(oldT, b.o, newT, blocks.map((x) => x.n)));
-    blocks.forEach((b) => findMove(newT, b.n, oldT, blocks.map((x) => x.o)));
+    const bo = blocks.map((x) => x.o), bn = blocks.map((x) => x.n);
+    findMoves(oldT, bo, newT, bn);
+    findMoves(newT, bn, oldT, bo);
 
     // 한 단어 ↔ 한 단어로 바뀐 곳은 접두사/접미사만 다른지 확인
     blocks.forEach((b) => {
@@ -627,11 +686,15 @@
 
     // 한쪽에만 있는 변경(순수 추가/삭제)은 반대쪽의 같은 위치에 숨은 표시(^)를 넣어둠 → 누르면 "여기" 표시
     const oc = {}, nc = {};
-    const hasCh = (T, idx) => idx.some((i) => T[i].m === 'ch');
+    const hasCh = (T, idx) => idx.some((i) => T[i].m === 'ch' && (!T[i].parts || T[i].parts.some((x) => x.m === 'ch')));
+    const at = (T, idx, U, udx, dflt) => {
+      const i = idx.find((k) => T[k].parts), j = udx.find((k) => U[k].parts);
+      return i === undefined ? dflt : i + (U[j].parts[0].m === 'eq' ? 1 : 0);
+    };
     blocks.forEach((b) => {
       const ho = hasCh(oldT, b.o), hn = hasCh(newT, b.n);
-      if (hn && !ho) (oc[b.os] = oc[b.os] || []).push(b.g);
-      if (ho && !hn) (nc[b.ns] = nc[b.ns] || []).push(b.g);
+      if (hn && !ho) { const k = at(oldT, b.o, newT, b.n, b.os); (oc[k] = oc[k] || []).push(b.g); }
+      if (ho && !hn) { const k = at(newT, b.n, oldT, b.o, b.ns); (nc[k] = nc[k] || []).push(b.g); }
     });
 
     const html = (T, cls, carets, caretCls, caretLbl, movLbl) => {
@@ -719,9 +782,15 @@
       for (let i = pa + 1; i < na; i++) if (TA[i].k !== null) dels++;
       for (let j = pb + 1; j < nb; j++) if (TB[j].k !== null) adds++;
       if (!dels && !adds) return;
-      const s = pa < 0 ? 0 : TA[pa].e, e = na >= TA.length ? a.length : TA[na].s;
-      const bs = pb < 0 ? 0 : TB[pb].e, be = nb >= TB.length ? b.length : TB[nb].s;
-      hunks.push({ s, e, bs, be, old: a.slice(s, e), nw: b.slice(bs, be), dels, adds });
+      let s = pa < 0 ? 0 : TA[pa].e, bs = pb < 0 ? 0 : TB[pb].e;
+      const e = na >= TA.length ? a.length : TA[na].s;
+      let ca = 0, cb = 0; // 앞 문장에서 끌어온 줄 끝 공백 길이 (화면에는 빼고 표시)
+      if (pa >= 0) {
+        const wa = a.slice(TA[pa].s, s).match(/\s*$/)[0], wb = b.slice(TB[pb].s, bs).match(/\s*$/)[0];
+        if (wa !== wb) { ca = wa.length; cb = wb.length; s -= ca; bs -= cb; }
+      }
+      const be = nb >= TB.length ? b.length : TB[nb].s;
+      hunks.push({ s, e, bs, be, old: a.slice(s, e), nw: b.slice(bs, be), ca, cb, ctx: `${b.slice(Math.max(0, bs - 40), bs)}\u0001${b.slice(be, be + 40)}`, dels, adds });
     };
     for (const [i, j] of pairs) { gap(i, j); pa = i; pb = j; }
     gap(TA.length, TB.length);
@@ -731,7 +800,7 @@
   const disp = (s) => s.replace(/^\n+|\n+$/g, '');
 
   // 차이 표시 HTML: 바뀐 부분은 붉게, 바로 아래 라운드 박스에 새 내용(바뀐 글자는 연한 초록)
-  const hunkKey = (h) => `${h.old}\u0000${h.nw}`;
+  const hunkKey = (h) => `${h.old}\u0000${h.nw}\u0000${h.ctx}`;
   const FOLD_KEEP = 2; // 접을 때 바뀐 곳 앞뒤로 남겨두는 줄 수
 
   // 바뀌지 않은 부분: 길면 바뀐 곳 바로 앞뒤 몇 줄만 남기고 접기
@@ -768,14 +837,14 @@
     let html = '', cur = 0;
     const empty = `<span class="${ID}-ph">(빈 줄)</span>`;
     hunks.forEach((h, i) => {
-      html += eqHtml(a.slice(cur, h.s), i === 0, false);
+      html += eqHtml(a.slice(cur, h.s + h.ca), i === 0, false);
       if (withApply && skipped.has(hunkKey(h))) {
         const peek = disp(h.nw).replace(/\s+/g, ' ').trim() || disp(h.old).replace(/\s+/g, ' ').trim();
         html += `<div class="${ID}-hunk skipped" data-h="${i}"><div class="${ID}-skipline" title="눌러서 다시 보기">⤼ 건너뜀 · ${esc(peek.slice(0, 40))}${peek.length > 40 ? '…' : ''}</div></div>`;
         cur = h.e;
         return;
       }
-      const o = disp(h.old), n = disp(h.nw);
+      const o = disp(h.old.slice(h.ca)), n = disp(h.nw.slice(h.cb));
       const wd = h.dels && h.adds && o && n ? wordDiff(o, n) : null;
       let inner = '';
       if (h.dels) {
@@ -812,6 +881,7 @@
       const ref = D.querySelector('#completion_prompt_manager_list li, .completion_prompt_manager_prompt');
       if (!ref) return;
       const cs = P.getComputedStyle(ref);
+      ['--pd-bg', '--pd-bd', '--pd-r'].forEach((n) => panel.style.removeProperty(n)); // 이전 테마 색 지우기
       if (cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)') panel.style.setProperty('--pd-bg', cs.backgroundColor);
       if (cs.borderTopColor && parseFloat(cs.borderTopWidth) > 0) panel.style.setProperty('--pd-bd', cs.borderTopColor);
       if (cs.borderRadius) panel.style.setProperty('--pd-r', cs.borderRadius);
@@ -836,7 +906,8 @@
   const loadedName = () => { try { return getLoadedPresetName?.() || ''; } catch (e) { return ''; } };
   // 지금 쓰고 있는 프리셋이면 'in_use'(화면에 보이는 상태, 저장 안 한 수정 포함)에서 읽기
   const readPreset = async (name) => getPreset(name && name === loadedName() ? 'in_use' : name);
-  const allPrompts = (pr) => [...(pr.prompts || []), ...(pr.prompts_unused || [])];
+  // 순서 목록에만 있고 실제로는 없는 토글은 빈 값으로 올 수 있어서 거르기
+  const allPrompts = (pr) => [...(pr.prompts || []), ...(pr.prompts_unused || [])].filter(Boolean);
   const samePrompt = (x, target) => (target.id !== undefined ? x.id === target.id : x.name === target.name);
   function findPrompt(pr, target) {
     const t = allPrompts(pr).find((x) => samePrompt(x, target));
@@ -845,24 +916,36 @@
   }
 
   async function writeOne(name, target, fn) {
-    if (typeof updatePresetWith === 'function') {
-      await updatePresetWith(name, (pr) => { fn(findPrompt(pr, target)); return pr; });
-    } else {
-      const pr = await getPreset(name);
+    const edit = (pr) => {
+      ['prompts', 'prompts_unused'].forEach((k) => { if (pr[k]) pr[k] = pr[k].filter(Boolean); });
       fn(findPrompt(pr, target));
-      await replacePreset(name, pr);
-    }
+      return pr;
+    };
+    if (typeof updatePresetWith === 'function') await updatePresetWith(name, edit);
+    else await replacePreset(name, edit(await getPreset(name)));
   }
   // fn은 값을 '설정'만 하는 함수여야 함 (두 번 실행될 수 있음)
   // 지금 쓰고 있는 프리셋이면 파일과 'in_use' 둘 다 반영 → 바로 적용 + 실리의 저장 안 된 다른 수정도 유지
-  async function writePrompt(target, fn) {
-    await writeOne(presetName, target, fn);
-    if (presetName === loadedName()) await writeOne('in_use', target, fn);
+  // name은 시작할 때의 프리셋 이름: 저장하는 동안 다른 프리셋으로 바꿔도 원래 프리셋에만 쓰기
+  // 반환: 프리셋 파일에도 썼으면 true (실리에서 새로 만들고 프리셋을 아직 저장하지 않은 토글이면 false)
+  async function writePrompt(name, target, fn) {
+    if (name === 'in_use') { await writeOne(name, target, fn); return false; }
+    const live = name === loadedName();
+    const inFile = !live || allPrompts(await getPreset(name)).some((x) => samePrompt(x, target));
+    if (inFile) await writeOne(name, target, fn);
+    if (live && name === loadedName()) await writeOne('in_use', target, fn);
+    else if (!inFile) throw new Error('저장하는 동안 프리셋이 바뀌었어요');
+    return inFile;
   }
+  const LIVE_ONLY = '지금 쓰는 설정에만 반영했어요. 실리에서 프리셋을 저장해야 프리셋에도 남아요';
 
   async function fillPresetNames() {
     let names = [];
     try { names = getPresetNames(); } catch (e) { console.error('[pdiff] getPresetNames 실패', e); }
+    // 'in_use'(지금 쓰는 설정)는 불러온 프리셋과 같은 것이라 목록에서 빼기
+    // (예전 버전에서 in_use를 골라 쓰던 초안이 남아 있으면 꺼낼 수 있게 보여주기)
+    const oldDraft = Object.keys(meta).some((k) => k.startsWith(`${WS_PFX}in_use::`) && meta[k].d);
+    if (!oldDraft && names.some((n) => n !== 'in_use')) names = names.filter((n) => n !== 'in_use');
     const prev = $('sel').value || presetName;
     const loaded = loadedName();
     $('sel').innerHTML = names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
@@ -875,7 +958,7 @@
     if (!presetName) { prompts = []; unused = new Set(); renderList(); return false; }
     try {
       const p = await readPreset(presetName);
-      unused = new Set(p.prompts_unused || []);
+      unused = new Set((p.prompts_unused || []).filter(Boolean));
       prompts = allPrompts(p);
     } catch (e) {
       console.error('[pdiff] getPreset 실패', e);
@@ -890,21 +973,60 @@
 
   // 패널 열 때 / 새로고침 버튼: 항상 최신 내용으로 다시 불러오기
   async function refreshAll(showToast) {
+    const oldName = presetName;
     await fillPresetNames();
-    const inDetail = panel.dataset.view === 'detail' && current && !isScratch(current);
+    let inDetail = panel.dataset.view === 'detail' && current && !isScratch(current);
+    if (inDetail && $('sel').value !== oldName) {
+      // 열어 둔 토글의 프리셋이 없어짐: 다른 프리셋의 같은 토글에 이어지지 않게 목록으로
+      const text = isDirty() ? $('orig').value : null;
+      backToList(); // 쓰던 내용은 원래 프리셋 이름으로 보관됨
+      inDetail = false;
+      presetGone(oldName, text);
+    }
     const st = $('list').scrollTop;
     if (!inDetail) $('list').textContent = '불러오는 중…';
-    const oldBase = inDetail ? current.content || '' : '';
+    const dirty = inDetail && isDirty(), oldBase = inDetail ? norm(current.content) : '';
     if (!(await loadPresetPrompts())) return;
     $('list').scrollTop = st;
     if (inDetail) {
       const fresh = prompts.find((x) => samePrompt(x, current));
       if (!fresh) { toast('warning', '이 토글을 프리셋에서 찾지 못했어요 (삭제되었을 수 있어요)'); return; }
       current = fresh;
-      if ((fresh.content || '') !== oldBase) toast('warning', '이 토글이 다른 곳에서 바뀌었어요. 편집칸 내용은 그대로 두었어요 (저장하면 덮어써요)');
+      const text = norm(fresh.content);
+      if (text !== oldBase && text !== $('orig').value) {
+        if (dirty) {
+          histPush();
+          histInsert(text);
+          toast('warning', '이 토글이 다른 곳에서 바뀌었어요. 편집칸 내용은 그대로 두었어요 (저장하면 덮어써요). ↶ 를 누르면 바뀐 내용을 볼 수 있어요');
+        } else {
+          histPush();
+          $('orig').value = text;
+          hist.push(text); // 되돌렸던 내용(↷)을 지우지 않게 뒤에 붙이기
+          hpos = hist.length - 1;
+          refreshButtons();
+          updateDiff(true);
+          toast('info', '다른 곳에서 바뀐 최신 내용으로 불러왔어요');
+        }
+        wsSchedule();
+      }
       updateCounts();
     }
     if (showToast) toast('success', '새로 불러왔어요');
+  }
+
+  // text: 저장하지 않고 쓰던 내용 (없으면 null)
+  function presetGone(name, text) {
+    const msg = `'${name}' 프리셋을 찾을 수 없어서 목록으로 돌아왔어요 (지워졌거나 이름이 바뀌었을 수 있어요)`;
+    if (text === null) { toast('warning', msg); return; }
+    openModal('프리셋을 찾을 수 없어요', `<div>${esc(msg)}</div>
+      <div class="${ID}-label" style="margin-top:6px">저장하지 않은 내용이 있어요. 복사해 두면 다른 토글에 붙여넣을 수 있어요.</div>`, [
+      { label: '닫기', onClick: closeModal },
+      { label: '쓰던 내용 복사', onClick: async () => {
+        const ok = await copyText(text);
+        toast(ok ? 'success' : 'error', ok ? '복사했어요' : '복사하지 못했어요');
+        if (ok) closeModal();
+      } },
+    ]);
   }
 
   function renderFilters() {
@@ -989,7 +1111,7 @@
     histPush(); // 입력 중이던 내용 먼저 기록
     const key = wsKeyOf(current);
     const ws = {
-      base: current.content || '',
+      base: norm(current.content),
       draft: $('orig').value,
       input: $('input').value,
       src,
@@ -1017,7 +1139,7 @@
   const wsSchedule = () => { clearTimeout(wsTimer); wsTimer = setTimeout(saveWorkspace, 500); };
 
   /* ---------- 되돌리기 / 다시 실행 ---------- */
-  const isDirty = () => !!current && $('orig').value !== (current.content || '');
+  const isDirty = () => !!current && $('orig').value !== norm(current.content);
 
   // 편집 기록 (ctrl+z / ctrl+y 처럼 한 단계씩)
   let hist = [], hpos = 0, hTimer = null;
@@ -1042,6 +1164,13 @@
     hpos = hist.length - 1;
     refreshButtons();
   }
+  // 지금 내용 바로 앞 단계에 끼워넣기 (↶ 한 번이면 보이게)
+  function histInsert(v) {
+    if (hist[hpos] === v || hist[hpos - 1] === v) return;
+    hist.splice(hpos, 0, v);
+    hpos++;
+    refreshButtons();
+  }
   const histSchedule = () => { clearTimeout(hTimer); hTimer = setTimeout(histPush, 500); };
   function histMove(d) {
     histPush(); // 입력 중이던 내용 먼저 기록
@@ -1055,20 +1184,42 @@
   }
 
   // 목록의 스위치로 토글 켜기/끄기 (항상 최신 상태 기준으로 뒤집기)
+  // 누르면 바로 표시를 바꾸고, 저장 중에 또 누르면 마지막에 누른 상태까지 이어서 저장
+  const switching = new Map(); // key → {want, show}
   async function toggleEnabled(p, el) {
+    const name = presetName, key = wsKeyOf(p);
+    const show = (v) => {
+      p.enabled = v;
+      const now = presetName === name ? prompts.find((x) => samePrompt(x, p)) : null;
+      if (now) now.enabled = v;
+      if (el.isConnected) {
+        el.classList.toggle('en', v);
+        const sw = el.querySelector(`.${ID}-sw`);
+        sw.classList.toggle('fa-toggle-on', v);
+        sw.classList.toggle('fa-toggle-off', !v);
+      } else if (now && panel.dataset.view === 'list') renderList();
+    };
+    const busy = switching.get(key);
+    if (busy) { busy.want = !busy.want; busy.show = show; show(busy.want); return; }
+    const job = { want: !p.enabled, show };
+    switching.set(key, job);
+    let done = !!p.enabled, inFile = true;
     try {
-      const fresh = findPrompt(await readPreset(presetName), p);
-      const next = !fresh.enabled;
-      await writePrompt(p, (t) => { t.enabled = next; });
-      p.enabled = next;
-      el.classList.toggle('en', next);
-      const sw = el.querySelector(`.${ID}-sw`);
-      sw.classList.toggle('fa-toggle-on', next);
-      sw.classList.toggle('fa-toggle-off', !next);
+      done = !!findPrompt(await readPreset(name), p).enabled;
+      job.want = !done;
+      job.show(job.want);
+      while (job.want !== done) {
+        const v = job.want;
+        inFile = await writePrompt(name, p, (t) => { t.enabled = v; });
+        done = v;
+      }
+      if (!inFile) toast('info', LIVE_ONLY);
     } catch (e) {
       console.error('[pdiff] 토글 변경 실패', e);
       toast('error', '토글을 바꾸지 못했어요 (콘솔 확인)');
     }
+    switching.delete(key);
+    job.show(done);
   }
 
   /* ---------- 저장 이력 (저장할 때 덮어쓰기 전 내용을 보관) ---------- */
@@ -1078,7 +1229,7 @@
     const a = verGet(key).slice();
     if (a.length && a[a.length - 1].text === text) return;
     a.push({ t: Date.now(), text });
-    while (a.length > 20) a.shift();
+    while (a.length > VER_MAX) a.shift();
     while (!bigSet(VK + key, a)) {
       if (a.length <= 1) { warnStore(); return; }
       a.splice(0, Math.ceil(a.length / 2));
@@ -1090,19 +1241,26 @@
   };
 
   /* ---------- 글자 수 / 대략적인 토큰 수 ---------- */
-  const tokEst = (t) => {
-    let c = 0, o = 0;
-    for (const ch of t) { if (/[　-鿿가-힯＀-￯]/.test(ch)) c++; else o++; }
-    return Math.round(c * 1.2 + o / 3.8);
-  };
-  const countText = (t) => `${Array.from(t).length.toLocaleString()}자 · ${t ? t.split('\n').length : 0}줄 · 약 ${tokEst(t).toLocaleString()}토큰`;
+  // 입력할 때마다 세므로 한 번만 훑기
+  function textStats(t) {
+    let chars = 0, cjk = 0, lines = t ? 1 : 0;
+    for (let i = 0; i < t.length; i++) {
+      const c = t.charCodeAt(i);
+      if (c >= 0xdc00 && c <= 0xdfff && i > 0 && (t.charCodeAt(i - 1) & 0xfc00) === 0xd800) continue; // 이모지 등 두 칸짜리 글자의 뒤쪽
+      chars++;
+      if (c === 10) lines++;
+      else if ((c >= 0x3000 && c <= 0x9fff) || (c >= 0xac00 && c <= 0xd7af) || (c >= 0xff00 && c <= 0xffef)) cjk++;
+    }
+    return { chars, lines, tokens: Math.round(cjk * 1.2 + (chars - cjk) / 3.8) };
+  }
+  const countText = (s) => `${s.chars.toLocaleString()}자 · ${s.lines}줄 · 약 ${s.tokens.toLocaleString()}토큰`;
 
   // 비교 입력칸에 '다른 토글에서 불러오기'로 가져온 출처 {name, preset, content}
   let src = null;
   function renderSrc() {
     const t = $('ititle'), s = $('isrc');
     if (!src) { t.classList.remove('open'); t.textContent = ''; s.textContent = ''; return; }
-    const edited = $('input').value !== src.content;
+    const edited = $('input').value !== norm(src.content);
     t.textContent = src.name;
     t.classList.add('open');
     s.textContent = `· ${src.preset}` + (edited ? ' (수정됨)' : '');
@@ -1111,11 +1269,11 @@
 
   function updateCounts() {
     if (!current) return;
-    const a = $('orig').value, saved = current.content || '';
-    const n = Array.from(a).length, d = n - Array.from(saved).length;
-    $('ocnt').textContent = countText(a) + (!isScratch(current) && a !== saved ? ` (저장본 대비 ${d >= 0 ? '+' : ''}${d})` : '');
+    const a = $('orig').value, saved = norm(current.content), sa = textStats(a);
+    const d = a === saved ? 0 : sa.chars - textStats(saved).chars;
+    $('ocnt').textContent = countText(sa) + (!isScratch(current) && a !== saved ? ` (저장본 대비 ${d >= 0 ? '+' : ''}${d})` : '');
     const b = $('input').value;
-    $('icnt').textContent = b ? countText(b) : '';
+    $('icnt').textContent = b ? countText(textStats(b)) : '';
     renderSrc();
   }
 
@@ -1134,10 +1292,21 @@
       el.onclick = b.onClick;
       mf.appendChild(el);
     });
+    if (!modalOpen()) mPrev = D.activeElement;
     modal.classList.add('open');
     mb.scrollTop = 0;
+    // 뒤의 편집칸에 글자가 들어가지 않게 버튼으로 포커스 (main이 없으면 취소/닫기 쪽)
+    const at = Math.max(0, buttons.findIndex((b) => b.main));
+    mf.children[at]?.focus({ preventScroll: true });
   }
-  function closeModal() { modal.classList.remove('open'); }
+  let mPrev = null; // 팝업을 열기 전에 포커스가 있던 곳
+  function closeModal() {
+    if (!modalOpen()) return;
+    modal.classList.remove('open');
+    // 휴대폰에서는 키보드가 다시 올라오므로 마우스를 쓰는 기기에서만 되돌리기
+    if (mPrev && panel.contains(mPrev) && P.matchMedia?.('(pointer: fine)').matches) mPrev.focus({ preventScroll: true });
+    mPrev = null;
+  }
   const modalOpen = () => modal.classList.contains('open');
 
   async function openHistory() {
@@ -1200,8 +1369,9 @@
         el.className = `${ID}-item`;
         el.innerHTML = `<span class="${ID}-name">${esc(p.name || p.id || '(이름 없음)')}</span>`;
         el.onclick = () => {
-          $('input').value = p.content || '';
-          setSrc({ name: p.name || p.id || '(이름 없음)', preset: sel.value, content: p.content || '' });
+          const text = norm(p.content);
+          $('input').value = text;
+          setSrc({ name: p.name || p.id || '(이름 없음)', preset: sel.value, content: text });
           closeModal();
           updateDiff(true);
           wsSchedule();
@@ -1235,6 +1405,7 @@
       const cut = rest.lastIndexOf('::');
       if (cut < 0) return false;
       const pn = rest.slice(0, cut), id = rest.slice(cut + 2);
+      if (pn === 'in_use') return !!meta[k]?.d;
       if (!names.includes(pn)) return false;
       if (!ids[pn]) {
         try {
@@ -1248,6 +1419,7 @@
   async function openCleanup() {
     await bigLoaded;
     openModal('보관 데이터 정리', '<div class="pdiff-label">확인하는 중…</div>', [{ label: '닫기', onClick: closeModal }]);
+    await metaRefresh();
     const keys = Object.keys(meta);
     const sum = (ks) => ks.reduce((a, k) => a + (meta[k]?.n || 0), 0);
     const exists = makeExistsCheck();
@@ -1305,41 +1477,55 @@
   function doSave() {
     if (!current || isScratch(current)) return;
     if (!isDirty()) { toast('info', '바뀐 내용이 없어요'); return; }
-    const saved = current.content || '', draft = $('orig').value;
-    const d = Array.from(draft).length - Array.from(saved).length;
+    const saved = norm(current.content), draft = $('orig').value;
+    const d = textStats(draft).chars - textStats(saved).chars;
+    const job = { name: presetName, key: wsKeyOf(current), target: current, text: draft };
     const body = D.createElement('div');
     body.innerHTML = `<div class="${ID}-label">저장된 내용 → 수정한 내용 (${d >= 0 ? '+' : ''}${d}자)</div>` +
       `<div class="${ID}-box">${renderResult(saved, draft)}</div>`;
     openModal('이렇게 저장할까요?', body, [
       { label: '취소', onClick: closeModal },
-      { label: '저장', onClick: () => { closeModal(); commitSave(); } },
+      { label: '저장', main: true, onClick: () => { closeModal(); commitSave(job); } },
     ]);
   }
 
-  async function commitSave(force = false) {
-    if (!current || isScratch(current)) return;
-    const target = current;
-    const text = $('orig').value, base = target.content || '';
+  // job: 확인 화면을 열 때의 {프리셋 이름, key, 토글, 저장할 내용}. 저장하는 동안 화면이 바뀌어도 이 값만 사용
+  async function commitSave(job, force = false) {
+    const { name, key, target, text } = job;
+    const base = norm(target.content);
+    const isOpen = () => !!current && presetName === name && wsKeyOf(current) === key;
     try {
-      histPush();
+      if (isOpen()) histPush();
       // 불러온 뒤에 다른 곳(실리 프롬프트 매니저 등)에서 바뀌었는지 확인
-      const latest = findPrompt(await readPreset(presetName), target).content || '';
-      if (!force && latest !== base) {
+      // (이미 저장하려는 내용과 같으면 앞선 저장이 중간에 실패한 것이라 그대로 진행)
+      const latest = norm(findPrompt(await readPreset(name), target).content);
+      if (!force && latest !== base && latest !== text) {
         const body = D.createElement('div');
         body.innerHTML = `<div class="${ID}-label">불러온 뒤에 다른 곳에서 이렇게 바뀌었어요. 저장하면 이 변경은 사라져요 (저장 이력에는 남아요)</div>` +
           `<div class="${ID}-box">${renderResult(base, latest)}</div>`;
         openModal('다른 곳에서 바뀌었어요', body, [
           { label: '취소', onClick: closeModal },
-          { label: '그래도 덮어쓰기', onClick: () => { closeModal(); commitSave(true); } },
+          { label: '그래도 덮어쓰기', onClick: () => { closeModal(); commitSave(job, true); } },
         ]);
         return;
       }
-      await writePrompt(target, (t) => { t.content = text; });
+      const inFile = await writePrompt(name, target, (t) => { t.content = text; });
       target.content = text;
-      await bigLoad(VK + wsKeyOf(target));
-      verPush(wsKeyOf(target), latest);
-      toast('success', '프리셋에 저장했어요');
-      if (current === target) { updateDiff(true); saveWorkspace(); }
+      if (presetName === name) { const now = prompts.find((x) => samePrompt(x, target)); if (now) now.content = text; }
+      if (isOpen()) current.content = text;
+      toast(inFile ? 'success' : 'info', inFile ? '프리셋에 저장했어요' : LIVE_ONLY);
+      // 이력을 읽지 못했으면 덮어써서 지우지 않게 건너뛰기
+      if ((await bigLoad(VK + key)) === undefined) warnStore(new Error('이력 읽기 실패'));
+      else verPush(key, latest === text ? base : latest);
+      if (isOpen()) { updateDiff(true); saveWorkspace(); return; }
+      // 저장하는 동안 다른 화면으로 갔으면 보관해 둔 작업 내용도 '저장됨'으로
+      const ws = await bigLoad(LSK + key);
+      if (isOpen()) { updateDiff(true); saveWorkspace(); return; }
+      if (ws) {
+        if (ws.draft === text && !ws.input && !ws.cmp && !(ws.hist?.length > 1)) wsDrop(key);
+        else bigSet(LSK + key, { ...ws, base: text });
+      }
+      if (panel.dataset.view === 'list') renderList();
     } catch (e) {
       console.error('[pdiff] 저장 실패', e);
       toast('error', '저장하지 못했어요 (콘솔 확인)');
@@ -1440,23 +1626,31 @@
     }
   }
 
+  let openSeq = 0;
   async function openDetail(p) {
-    findClose();
-    await bigLoad(LSK + wsKeyOf(p)); // 이 토글의 보관 내용만 읽기
+    const seq = ++openSeq, name = presetName, key = wsKeyOf(p);
+    await bigLoad(LSK + key); // 이 토글의 보관 내용만 읽기
+    // 읽는 동안 다른 토글이나 프리셋을 눌렀으면 그쪽을 따르기
+    if (seq !== openSeq || presetName !== name || panel.dataset.view !== 'list') return;
+    if (!isScratch(p)) p = prompts.find((x) => samePrompt(x, p)) || p; // 그 사이 목록을 새로 읽었으면 최신 것으로
     current = p;
     const scratch = isScratch(p);
     panel.classList.toggle('scratch', scratch);
     ofile = null;
+    lastTa = 'orig';
     $('olabel').textContent = scratch ? '지금 내용 (여기에 붙여넣기 · 적용하면 이 칸이 바뀌어요)' : '토글 내용 (직접 수정 후 저장)';
-    const key = wsKeyOf(p);
-    let ws = wsGet(key);
-    // 저장된 내용이 다른 곳에서 바뀌었을 때: 수정 중이던 게 있으면 유지하고 알려주기, 없으면 버림
-    if (ws && !scratch && ws.base !== (p.content || '')) {
-      if (ws.draft !== ws.base) toast('warning', '저장된 내용이 다른 곳에서 바뀌었어요. 수정 중이던 내용은 그대로 두었어요 (저장하면 덮어써요)');
+    const saved = norm(p.content);
+    let ws = wsGet(key), moved = false;
+    // 저장된 내용이 다른 곳에서 바뀌었을 때: 수정 중이던 게 있으면 유지하고 알려주기, 없으면 최신 내용으로
+    if (ws && !scratch && norm(ws.base) !== saved && ws.draft !== saved) {
+      if (ws.draft !== norm(ws.base)) {
+        moved = true;
+        toast('warning', '저장된 내용이 다른 곳에서 바뀌었어요. 수정 중이던 내용은 그대로 두었어요 (저장하면 덮어써요). ↶ 를 누르면 바뀐 내용을 볼 수 있어요');
+      } else if (ws.input) ws = { ...ws, draft: saved, hist: [...(ws.hist || []), saved], hpos: (ws.hist || []).length }; // 비교 내용은 남기기
       else { wsDrop(key); ws = null; }
     }
 
-    $('orig').value = ws ? ws.draft : (p.content || '');
+    $('orig').value = ws ? ws.draft : saved;
     $('input').value = ws ? ws.input : '';
     setSrc(ws && ws.src ? ws.src : null);
     skipped = new Set(ws && ws.skip ? ws.skip : []);
@@ -1475,6 +1669,7 @@
     } else {
       histReset();
     }
+    if (moved) histInsert(saved);
     setCompare(scratch || !!(ws && ws.cmp), false);
     updateCounts();
     panel.dataset.view = 'detail';
@@ -1512,7 +1707,6 @@
 
   // 입력 중에는 잠깐 기다렸다가 다시 계산 (긴 글에서 끊김 방지)
   function updateDiff(now = false) {
-    updateCounts();
     if (fState.open) findSchedule();
     clearTimeout(dTimer);
     if (now) renderDiffNow(); else dTimer = setTimeout(renderDiffNow, 250);
@@ -1520,16 +1714,26 @@
 
   function renderDiffNow() {
     clearTimeout(dTimer);
+    dTimer = null;
+    updateCounts();
     if (!current || !$('cmp').classList.contains('open')) return;
+    const edits = takeHunkEdits(); // 쓰고 있던 [수정] 칸
+    const prev = last;
     const a = $('orig').value, b = $('input').value;
     if (!b.trim()) {
       last = null;
       $('result').innerHTML = `<span style="opacity:.6">비교할 내용을 입력하면 차이가 표시돼요</span>`;
     } else {
       last = { a, b, ...computeHunks(a, b) };
+      // 건너뛴 곳 이어받기: 주변 글이 바뀐 곳, 예전 버전에서 저장한 곳(주변 글 정보 없음)
+      if (prev) prev.hunks.forEach((h) => { if (skipped.has(hunkKey(h))) { const i = matchHunk(prev, h); if (i >= 0) skipped.add(hunkKey(last.hunks[i])); } });
+      const legacy = last.hunks.map((h) => `${h.old.slice(h.ca)}\u0000${h.nw.slice(h.cb)}`);
+      last.hunks.forEach((h, i) => { if (skipped.has(legacy[i])) skipped.add(hunkKey(h)); });
+      legacy.forEach((k) => skipped.delete(k));
       $('result').innerHTML = last.hunks.length ? renderSegments(a, last.hunks, true)
         : `<span style="opacity:.6">${a === b ? '차이가 없어요' : '공백/줄바꿈 차이만 있어요'}</span>`;
     }
+    edits.forEach((x) => restoreHunkEdit(prev, x));
     if (!activeIdx().includes(navIdx)) navIdx = -1;
     updateNav(false);
     if ($('exwrap').classList.contains('open')) renderExtract();
@@ -1586,13 +1790,42 @@
     if (idxs.length > 1) toast('success', `${hs.length}곳을 모두 적용했어요 (↶ 로 되돌릴 수 있어요)`);
   }
 
+  // 다시 그려도 쓰고 있던 [수정] 칸은 그대로 남기기
+  function takeHunkEdits() {
+    if (!last) return [];
+    return Array.from($('result').querySelectorAll(`.${ID}-hunk.editing`)).map((el) => {
+      const ta = el.querySelector('textarea');
+      return { h: last.hunks[Number(el.dataset.h)], text: ta.value, focus: D.activeElement === ta, at: ta.selectionStart };
+    }).filter((x) => x.h);
+  }
+  // 앞 계산의 바뀐 곳 h가 지금 계산의 몇 번째인지. 주변 글(ctx)까지 같은 곳, 없으면 내용이 같고 한쪽 주변이라도 같은 가까운 곳
+  function matchHunk(prev, h) {
+    const k = hunkKey(h), pi = prev.hunks.indexOf(h), cur = last.hunks;
+    const near = (l) => l.sort((x, y) => Math.abs(x - pi) - Math.abs(y - pi))[0] ?? -1;
+    const exact = cur.map((x, i) => i).filter((i) => hunkKey(cur[i]) === k);
+    if (exact.length) return near(exact);
+    const had = new Set(prev.hunks.map(hunkKey)), [p, q] = h.ctx.split('\u0001');
+    return near(cur.map((x, i) => i).filter((i) => {
+      const x = cur[i], [p2, q2] = x.ctx.split('\u0001');
+      return x.old === h.old && x.nw === h.nw && !had.has(hunkKey(x)) && (p === p2 || q === q2);
+    }));
+  }
+  function restoreHunkEdit(prev, { h, text, focus, at }) {
+    if (!last || !prev) return;
+    const i = matchHunk(prev, h);
+    if (i < 0 || skipped.has(hunkKey(last.hunks[i]))) return;
+    const ta = openHunkEdit(i, false);
+    if (!ta) return;
+    ta.value = text;
+    if (focus) { ta.focus({ preventScroll: true }); ta.setSelectionRange(at, at); }
+  }
+
   // 수정: 초록 박스 자리에 입력칸을 열고, 고친 내용으로 적용
-  function openHunkEdit(i) {
+  function openHunkEdit(i, focus = true) {
     if (stale()) { recalcNotice(); return; }
-    if ($('result').querySelector(`.${ID}-hunk.editing`)) renderDiffNow(); // 다른 곳 수정 중이면 닫기
     const h = last.hunks[i];
     const el = $('result').querySelector(`.${ID}-hunk[data-h="${i}"]`);
-    if (!h || !el) return;
+    if (!h || !el || el.classList.contains('editing')) return;
     el.classList.add('editing');
     el.querySelector(`.${ID}-newbox`)?.remove();
     const box = D.createElement('div');
@@ -1602,19 +1835,29 @@
       <button class="${ID}-btn menu_button sm" data-act="ok">이대로 적용</button></div>`;
     el.appendChild(box);
     const ta = box.querySelector('textarea');
-    ta.value = disp(h.nw);
-    ta.focus();
-    box.querySelector('[data-act="cancel"]').onclick = () => renderDiffNow();
+    // 앞뒤 간격(줄 끝 공백+줄바꿈, 문장 사이 공백)은 칸에 넣지 않고 따로 보관
+    const inline = h.bs > 0 && last.b[h.bs - 1] !== '\n';
+    const lead0 = h.nw.trim() ? h.nw.match(/^\s*\n/)?.[0] ?? (inline ? h.nw.match(/^\s*/)[0] : '') : '';
+    const trail0 = h.nw.trim() ? h.nw.match(/\s*$/)[0] : '';
+    const init = h.nw.trim() ? h.nw.slice(lead0.length, h.nw.length - trail0.length) : '';
+    ta.value = init;
+    if (focus) ta.focus();
+    box.querySelector('[data-act="cancel"]').onclick = () => { el.classList.remove('editing'); renderDiffNow(); };
     box.querySelector('[data-act="ok"]').onclick = () => {
       if (stale()) { recalcNotice(); return; }
       // 앞뒤 줄바꿈은 원래 모양 그대로 두고 가운데만 고친 내용으로
-      const lead = h.nw.match(/^\n*/)[0], trail = h.nw.slice(lead.length).match(/\n*$/)[0];
-      const rep = lead + ta.value + trail;
       const a = last.a, b = last.b;
+      let lead, trail;
+      if (init) { lead = lead0; trail = trail0; }
+      else if (h.old.trim()) { lead = h.old.match(/^\s*/)[0]; trail = h.old.match(/\s*$/)[0]; }
+      else { lead = h.s > 0 ? '\n' : ''; trail = h.e < a.length ? '\n' : ''; }
+      const rep = ta.value || init ? lead + ta.value + trail : h.nw;
+      el.classList.remove('editing');
       // 비교 내용도 같은 자리를 고친 내용으로 맞춰서, 적용한 곳이 다시 '다른 곳'으로 뜨지 않게
       commitEdit(a.slice(0, h.s) + rep + a.slice(h.e), b.slice(0, h.bs) + rep + b.slice(h.be), i);
       toast('success', '고친 내용으로 적용했어요 (비교 내용도 같이 맞췄어요)');
     };
+    return ta;
   }
 
   function toggleSkip(i) {
@@ -1690,8 +1933,8 @@
     let html = '<div style="white-space:pre-wrap">', cur = 0;
     const eq = (s) => { const t = disp(s); if (t) { lines.push(t); html += `<div>${esc(t)}</div>`; } };
     hunks.forEach((h) => {
-      eq(orig.slice(cur, h.s));
-      const o = disp(h.old), n = disp(h.nw);
+      eq(orig.slice(cur, h.s + h.ca));
+      const o = disp(h.old.slice(h.ca)), n = disp(h.nw.slice(h.cb));
       if (h.dels) { lines.push(prefix(o, '- ')); html += `<div style="background:rgba(255,99,99,.2);text-decoration:line-through">${esc(o)}</div>`; }
       if (h.adds) { lines.push(prefix(n, '+ ')); html += `<div style="background:rgba(76,175,80,.3)">${esc(n)}</div>`; }
       cur = h.e;
@@ -1716,7 +1959,7 @@
     applyTheme();
     renderOptButtons();
     panel.classList.add('open');
-    await bigLoaded; // 보관해 둔 작업 내용 읽기가 끝난 뒤에
+    await metaRefresh(); // 보관해 둔 작업 내용 목록 읽기가 끝난 뒤에
     await refreshAll(false); // 열 때마다 최신 프리셋 내용으로
   };
   $('close1').onclick = closePanel;
@@ -1777,8 +2020,9 @@
 
   /* ---------- 찾기·바꾸기 ---------- */
   // 편집칸(또는 비교 칸) 뒤에 같은 모양의 층을 깔고, 찾은 곳만 칠해서 글자 아래로 비쳐 보이게 해요.
-  const fState = { open: false, key: 'orig', caseSens: false, matches: [], cur: -1, timer: null, ro: null };
+  const fState = { open: false, key: 'orig', caseSens: false, matches: [], cur: -1, timer: null, ro: null, ran: null };
   const fTa = () => $(fState.key);
+  let lastTa = 'orig'; // 마지막에 누르거나 입력한 칸 (휴대폰은 🔍를 누르면 포커스가 사라져서 따로 기억)
   const cmpOpen = () => $('cmp').classList.contains('open');
   ['orig', 'input'].forEach((k) => {
     const ta = $(k);
@@ -1788,6 +2032,7 @@
     hl.innerHTML = '<div></div>';
     ta.before(hl);
     ta.addEventListener('scroll', () => { hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; });
+    ['pointerdown', 'input'].forEach((ev) => ta.addEventListener(ev, () => { lastTa = k; }));
     ta.addEventListener('focus', () => {
       if (!fState.open || fState.key === k) return;
       setFindTarget(k);
@@ -1806,11 +2051,12 @@
     hl.style.borderStyle = 'solid';
     hl.style.borderColor = 'transparent';
     const bw = parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
-    const sb = Math.max(0, ta.offsetWidth - ta.clientWidth - bw); // 편집칸 스크롤바 너비만큼 줄 폭 맞추기
+    let sb = ta.offsetWidth - ta.clientWidth - bw; // 편집칸 스크롤바 너비만큼 줄 폭 맞추기
+    if (sb < 2) sb = 0; // 반올림 차이
     hl.style.paddingRight = `${parseFloat(cs.paddingRight) + sb}px`;
     hl.style.left = `${ta.offsetLeft}px`;
     hl.style.top = `${ta.offsetTop}px`;
-    hl.style.width = `${ta.offsetWidth}px`;
+    hl.style.width = cs.width; // offsetWidth는 반올림되어 휴대폰에서 줄바꿈 위치가 달라짐
     hl.style.height = `${ta.offsetHeight}px`;
     ta.classList.add(`${ID}-hlon`);
     hl.classList.add('open');
@@ -1831,6 +2077,7 @@
       fState.ro.observe($(k));
     }
   }
+  const FIND_MAX = 20000; // 색칠·이동용으로 찾는 최대 개수 (모두 바꾸기는 제한 없음)
   const MARK_WINDOW = 1500; // 찾은 곳이 아주 많으면 지금 위치 근처만 칠해요
   function hlRender() {
     const ta = fTa(), hl = $(`hl-${fState.key}`), v = ta.value, m = fState.matches;
@@ -1848,7 +2095,7 @@
   }
   function findCount() {
     const el = $('fcnt'), n = fState.matches.length, q = $('fq').value.trim();
-    el.textContent = !q ? '' : n ? `${fState.cur + 1}/${n}` : '없음';
+    el.textContent = !q ? '' : n ? `${fState.cur + 1}/${n}${n >= FIND_MAX ? '+' : ''}` : '없음';
     el.classList.toggle('none', !!q && !n);
     ['fprev', 'fnext', 'frep', 'frall'].forEach((b) => { $(b).disabled = !n; });
   }
@@ -1876,12 +2123,13 @@
     const m = [];
     if (re) {
       let x;
-      while ((x = re.exec(v)) && m.length < 20000) {
+      while ((x = re.exec(v)) && m.length < FIND_MAX) {
         if (!x[0]) { re.lastIndex++; continue; }
         m.push([x.index, x.index + x[0].length]);
       }
     }
     fState.matches = m;
+    fState.ran = { k: fState.key, v, q: $('fq').value, cs: fState.caseSens };
     const pos = from ?? (prev ? prev[0] : ta.selectionStart || 0);
     fState.cur = m.length ? Math.max(0, m.findIndex(([a]) => a >= pos)) : -1;
     if (m.length && m[fState.cur][0] < pos && from !== undefined) fState.cur = 0;
@@ -1890,19 +2138,30 @@
     if (reveal) findReveal();
   }
   const findSchedule = () => { clearTimeout(fState.timer); fState.timer = setTimeout(() => findRun(false), 200); };
+  // 마지막으로 찾은 뒤에 글이나 찾을 말이 그대로인지
+  const findFresh = () => {
+    const r = fState.ran;
+    return !!r && r.k === fState.key && r.cs === fState.caseSens && r.q === $('fq').value && r.v === fTa().value
+      && (fState.key !== 'input' || cmpOpen());
+  };
   function findMove(d) {
-    findRun(false);
+    if (!findFresh()) findRun(false);
     const n = fState.matches.length;
     if (!n) return;
+    const old = fState.cur;
     fState.cur = (fState.cur + d + n) % n;
-    hlRender();
+    if (n <= MARK_WINDOW) { // 모두 칠해져 있으면 지금 위치 표시만 옮기기
+      const ms = $(`hl-${fState.key}`).querySelectorAll('mark');
+      ms[old]?.classList.remove('cur');
+      ms[fState.cur]?.classList.add('cur');
+    } else hlRender();
     findCount();
     findReveal();
   }
   function findOpen(withReplace) {
     if (panel.dataset.view !== 'detail') return;
     const act = D.activeElement;
-    const k = act === $('input') && cmpOpen() ? 'input' : act === $('orig') ? 'orig' : (fState.open ? fState.key : 'orig');
+    const k = act === $('input') && cmpOpen() && (act.value || lastTa === 'input') ? 'input' : act === $('orig') ? 'orig' : (fState.open ? fState.key : lastTa === 'input' && cmpOpen() ? 'input' : 'orig');
     // 편집칸에서 고른 글자가 있으면 그걸로 찾기
     if (act === $('orig') || act === $('input')) {
       const sel = act.value.slice(act.selectionStart, act.selectionEnd);
@@ -1929,6 +2188,7 @@
     $('findbtn').classList.remove('on');
     fState.matches = [];
     fState.cur = -1;
+    fState.ran = null;
   }
   // 편집칸 내용을 바꾸고 기존 흐름(되돌리기 기록, 보관, 비교 다시 계산)에 태우기
   function findApply(text) {
@@ -1941,12 +2201,42 @@
   // 찾은 곳이 여러 줄에 걸쳐 있는데 바꿀 내용은 한 줄이면, 찾은 곳의 줄바꿈·들여쓰기를 그대로 살려서 바꿔요.
   // 예) ".a {⏎    height: 33px" 를 ".a { height: 36px" 로 바꾸면 → ".a {⏎    height: 36px"
   // 바꿀 내용에 줄바꿈을 직접 넣었으면 적은 그대로 바꿔요.
+  // 앞뒤 단어·기호가 어디에 대응하는지 맞춰 보고, 원래 줄바꿈이 있던 자리에만 넣어요 (단어를 더하거나 빼도 자리가 밀리지 않게).
   function adaptRep(found, r) {
-    if (!found.includes('\n') || /[\r\n]/.test(r)) return r;
-    const gaps = found.trim().match(/\s+/g) || [];
-    const lead = found.match(/^\s*/)[0], tail = found.match(/\s*$/)[0];
-    let i = 0;
-    return lead + r.trim().replace(/\s+/g, (g) => (i < gaps.length ? gaps[i++] : g)) + tail;
+    if (!found.includes('\n') || /[\r\n]/.test(r) || !r.trim()) return r;
+    const split = (s) => Array.from(s.trim().matchAll(/(\s*)([\p{L}\p{N}_]+|[^\p{L}\p{N}_\s])/gu), (m) => ({ g: m[1], t: m[2] }));
+    const F = split(found), T = split(r);
+    const toT = new Map(), toF = new Map(); // 대응하는 자리
+    const link = (i, j) => { toT.set(i, j); toF.set(j, i); };
+    let i = 0, j = 0, di = 0, dj = 0;
+    const swap = () => { // 바뀐 단어 수가 같으면 순서대로 대응
+      if (di === dj) for (let k = 0; k < di; k++) link(i - di + k, j - dj + k);
+      di = dj = 0;
+    };
+    diffRaw(F.map((x) => x.t), T.map((x) => x.t)).forEach((op) => {
+      const n = op.v.length;
+      if (op.t === 'eq') { swap(); for (let k = 0; k < n; k++) link(i++, j++); }
+      else if (op.t === 'del') { i += n; di += n; } else { j += n; dj += n; }
+    });
+    swap();
+    const gap = T.map((x) => x.g);
+    T.forEach((x, q) => { // 띄어쓰기 개수(들여쓰기 맞춤)도 원래대로
+      const f = toF.get(q);
+      if (q && f && toF.get(q - 1) === f - 1 && x.g && F[f].g) gap[q] = F[f].g;
+    });
+    F.forEach((x, f) => {
+      if (!f || !x.g.includes('\n')) return;
+      // 앞 단어 바로 뒤(L)와 뒤 단어 바로 앞(H) 사이에서, 바꿀 내용에 띄어쓰기가 있는 자리에만
+      const L = toT.has(f - 1) ? toT.get(f - 1) + 1 : -1, H = toT.has(f) ? toT.get(f) : -1;
+      const lo = L > 0 ? L : H, hi = H > 0 ? H : L;
+      if (lo < 1 || lo >= T.length) return;
+      let q = lo;
+      if (/^[)}\]]$/.test(x.t) && T[hi].g) q = hi; // 닫는 괄호는 그 앞에서 줄바꿈
+      else while (q < hi && !T[q].g) q++;
+      if (L < 0) while (q > 1 && !T[q].g) q--;
+      if (T[q].g || (L > 0 && L === H)) gap[q] = x.g; // 붙여 쓴 글자 사이는 원래 이웃이던 자리만
+    });
+    return found.match(/^\s*/)[0] + T.map((x, q) => (q ? gap[q] : '') + x.t).join('') + found.match(/\s*$/)[0];
   }
   function findReplace() {
     findRun(false);
@@ -1958,17 +2248,17 @@
   }
   function findReplaceAll() {
     findRun(false);
-    const n = fState.matches.length;
-    if (!n) return;
-    const r = $('fr').value, v = fTa().value;
-    let out = '', at = 0;
-    fState.matches.forEach(([a, b]) => { out += v.slice(at, a) + adaptRep(v.slice(a, b), r); at = b; });
-    findApply(out + v.slice(at));
+    const re = findRe($('fq').value, fState.caseSens, true);
+    if (!re || !fState.matches.length) return;
+    const r = $('fr').value;
+    let n = 0;
+    findApply(fTa().value.replace(re, (x) => { n++; return adaptRep(x, r); }));
     findRun(false, 0);
-    toast('success', `${n}곳을 바꿨어요${fState.key === 'orig' ? ' (↶ 로 되돌릴 수 있어요)' : ''}`);
+    toast('success', `${n.toLocaleString()}곳을 바꿨어요${fState.key === 'orig' ? ' (↶ 로 되돌릴 수 있어요)' : ''}`);
   }
   // 찾기 막대의 버튼을 눌러도 입력칸 포커스(휴대폰 키보드)가 그대로 남게
   $('find').addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+  $('findbtn').addEventListener('mousedown', (e) => e.preventDefault());
   $('findbtn').onclick = () => (fState.open ? findClose() : findOpen(false));
   $('fclose').onclick = findClose;
   $('fprev').onclick = () => findMove(-1);
@@ -2053,7 +2343,7 @@
       e.preventDefault();
       e.stopPropagation();
       if (modalOpen()) closeModal();
-      else if (e.target.closest?.(`.${ID}-hedit`)) renderDiffNow(); // 바뀐 곳 수정 취소
+      else if (e.target.closest?.(`.${ID}-hedit`)) e.target.closest(`.${ID}-hedit`).querySelector('[data-act="cancel"]').click(); // 바뀐 곳 수정 취소
       else if (fState.open) findClose();
       else if (detail) backToList();
       else closePanel();
@@ -2078,18 +2368,38 @@
     if (e.key === 'Tab' && !mod && !e.shiftKey && !e.altKey && opt.unit === 'line'
       && (e.target === $('orig') || e.target === $('input'))) {
       e.preventDefault();
-      const t = e.target;
-      t.setRangeText('\t', t.selectionStart, t.selectionEnd, 'end');
-      t.dispatchEvent(new P.Event('input', { bubbles: true }));
+      indent(e.target);
     }
   };
   D.addEventListener('keydown', onKey, true);
+  // 패널 안에서 누른 키가 실리 단축키(Ctrl+Enter로 전송/다시 생성, 방향키로 스와이프 등)로 이어지지 않게
+  panel.addEventListener('keydown', (e) => e.stopPropagation());
+
+  // Tab: 여러 줄을 골랐으면 줄마다 들여쓰기, 아니면 탭 넣기
+  function indent(t) {
+    if (t === $('orig')) histPush(); // 방금 입력한 내용 먼저 기록
+    let s = t.selectionStart, e = t.selectionEnd, text = '\t';
+    const v = t.value, multi = v.slice(s, e).includes('\n');
+    if (multi) {
+      s = v.lastIndexOf('\n', s - 1) + 1;
+      if (v[e - 1] === '\n') e--; // 다음 줄 맨 앞까지 고른 경우
+      text = v.slice(s, e).replace(/^(?=.)/gm, '\t');
+    }
+    t.setSelectionRange(s, e);
+    let ok = false;
+    // 브라우저 되돌리기(Ctrl+Z)가 되게. 긴 글은 너무 느려서 바로 넣기
+    if (text.length < 5000) try { ok = D.execCommand('insertText', false, text); } catch (_) { /* 무시 */ }
+    if (!ok) {
+      t.setRangeText(text, s, e, 'end');
+      t.dispatchEvent(new P.Event('input', { bubbles: true }));
+    }
+    if (multi) t.setSelectionRange(s, s + text.length);
+  }
 
   // 스크립트 해제 시 정리 (대기 중인 작업 내용도 저장)
   const cleanup = () => {
     try { saveWorkspace(); } catch (e) { /* 무시 */ }
     clearTimeout(wsTimer);
-    if (metaTimer) { clearTimeout(metaTimer); if (useIdb) idbRun('readwrite', (st) => st.put(meta, META_K)).catch(() => { /* 무시 */ }); }
     clearTimeout(hTimer);
     clearTimeout(dTimer);
     clearTimeout(fState.timer);

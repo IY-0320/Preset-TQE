@@ -1,5 +1,5 @@
 // Browser tests for src/script.js with mocked Tavern Helper / SillyTavern globals.
-// Usage: node tests/run.js        (needs the `playwright` package and a Chromium build)
+// Usage: node tests/run.js [part of a scenario name]   (needs the `playwright` package and a Chromium build)
 // Each scenario runs in a fresh browser context, so localStorage / IndexedDB start empty.
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -10,9 +10,16 @@ const SCRIPT = fs.readFileSync(path.join(__dirname, '..', 'src', 'script.js'), '
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'pdiff-test-'));
 let failed = 0, passed = 0;
 
+// Scenarios run a few at a time; each one's output is buffered so lines do not mix.
+const { AsyncLocalStorage } = require('async_hooks');
+const WORKERS = 4;
+const buf = new AsyncLocalStorage();
+const say = (s) => { const b = buf.getStore(); if (b) b.push(s); else console.log(s); };
+const queue = [];
+
 function check(name, cond, info) {
-  if (cond) { passed++; console.log(`  PASS ${name}`); }
-  else { failed++; console.log(`  FAIL ${name}${info !== undefined ? ` → ${JSON.stringify(info)}` : ''}`); }
+  if (cond) { passed++; say(`  PASS ${name}`); }
+  else { failed++; say(`  FAIL ${name}${info !== undefined ? ` → ${JSON.stringify(info)}` : ''}`); }
 }
 
 // ---------- fixtures ----------
@@ -51,14 +58,14 @@ const PRESETS = {
 };
 
 // ---------- page helpers ----------
-async function openPage(browser, { presets = PRESETS, loaded = 'A', css = '', before } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 420, height: 900 }, acceptDownloads: true });
+async function openPage(browser, { presets = PRESETS, loaded = 'A', css = '', before, context, ctx: reuse } = {}) {
+  const ctx = reuse || await browser.newContext({ viewport: { width: 420, height: 900 }, acceptDownloads: true, ...context });
   const pg = await ctx.newPage();
   pg.errs = [];
   pg.on('pageerror', (e) => pg.errs.push(e.message));
   await pg.route('http://t.local/', (r) => r.fulfill({
     contentType: 'text/html',
-    body: `<html><head><style>${css}</style></head><body><div id="extensionsMenu"></div></body></html>`,
+    body: `<html><head><meta name="viewport" content="width=device-width"><style>${css}</style></head><body><div id="extensionsMenu"></div></body></html>`,
   }));
   await pg.goto('http://t.local/');
   pg.install = async () => {
@@ -69,12 +76,18 @@ async function openPage(browser, { presets = PRESETS, loaded = 'A', css = '', be
       window.T = [];
       const t = (k) => (m) => window.T.push(k + m);
       window.toastr = { success: t('S:'), error: t('E:'), info: t('I:'), warning: t('W:') };
-      window.getPresetNames = () => Object.keys(window.__files);
-      window.getLoadedPresetName = () => loaded;
+      window.getPresetNames = () => ['in_use', ...Object.keys(window.__files)]; // same order as Tavern Helper
+      window.getLoadedPresetName = () => window.__loaded || loaded;
       window.getPreset = (n) => clone(n === 'in_use' ? window.__inuse : window.__files[n]);
       window.updatePresetWith = async (n, f) => {
         const p = f(window.getPreset(n));
-        if (n === 'in_use') window.__inuse = p; else window.__files[n] = p;
+        // like Tavern Helper: memory changes first, then the server request
+        if (n === 'in_use') window.__inuse = p;
+        else {
+          window.__files[n] = p;
+          if (window.__lat) await new Promise((r) => setTimeout(r, window.__lat));
+          if (window.__fail) throw new Error('server');
+        }
         return p;
       };
     }, [presets, loaded]);
@@ -91,18 +104,24 @@ async function openPage(browser, { presets = PRESETS, loaded = 'A', css = '', be
   return pg;
 }
 
-async function scenario(browser, name, fn, opts) {
-  console.log(`\n# ${name}`);
-  const pg = await openPage(browser, opts);
-  try { await fn(pg); } catch (e) { check(`${name} threw`, false, e.message); }
-  check('no page errors', !pg.errs.length, pg.errs);
-  await pg.ctx.close();
+function scenario(browser, name, fn, opts) {
+  if (process.argv[2] && !name.includes(process.argv[2])) return;
+  queue.push(() => buf.run([`\n# ${name}`], async () => {
+    const pg = await openPage(browser, opts);
+    try { await fn(pg); } catch (e) { check(`${name} threw`, false, e.message); }
+    check('no page errors', !pg.errs.length, pg.errs);
+    await pg.ctx.close();
+    console.log(buf.getStore().join('\n'));
+  }));
+}
+async function runAll() {
+  await Promise.all(Array.from({ length: WORKERS }, async () => { while (queue.length) await queue.shift()(); }));
 }
 
 (async () => {
   const browser = await chromium.launch();
 
-  await scenario(browser, 'list, switches, save with conflict check', async (pg) => {
+  scenario(browser, 'list, switches, save with conflict check', async (pg) => {
     await pg.open();
     const items = await pg.$$eval('.pdiff-item', (e) => e.map((x) => x.textContent));
     check('scratch item first', items[0].startsWith('📝 자유 비교'), items);
@@ -140,7 +159,7 @@ async function scenario(browser, name, fn, opts) {
     check('draft filter', JSON.stringify(dl) === JSON.stringify(['Main · 수정 중']), dl);
   });
 
-  await scenario(browser, 'hunks: apply, apply all, undo, line mode, ignore whitespace', async (pg) => {
+  scenario(browser, 'hunks: apply, apply all, undo, line mode, ignore whitespace', async (pg) => {
     await pg.scratch();
     await pg.compare('Hello world. I like cats.\nSecond line here.', 'Hello world. I like dogs.\nSecond line here.\nThird line.');
     check('2 changes', (await pg.textContent('#pdiff-navcnt')) === '2곳');
@@ -160,7 +179,7 @@ async function scenario(browser, name, fn, opts) {
     check('ignore whitespace', (await pg.textContent('#pdiff-navcnt')) === '1곳');
   });
 
-  await scenario(browser, 'word highlights, affixes, moves, tap to locate', async (pg) => {
+  scenario(browser, 'word highlights, affixes, moves, tap to locate', async (pg) => {
     await pg.scratch();
     const marks = async () => pg.$$eval('#pdiff-result mark', (ms) => ms.map((m) => `${m.className.replace('pdiff-', '').split(' ')[0]}:${m.textContent}`));
     await pg.compare('She has two cat in a realism story.', 'She has two cats in a realistic story.');
@@ -181,7 +200,7 @@ async function scenario(browser, name, fn, opts) {
     check('tap move → both sides labelled', JSON.stringify(await pg.$$eval('mark.pdiff-mov.act', (e) => e.map((x) => x.dataset.l))) === JSON.stringify(['원래 위치', '옮겨온 위치']));
   });
 
-  await scenario(browser, 'fold, skip, edit-then-apply', async (pg) => {
+  scenario(browser, 'fold, skip, edit-then-apply', async (pg) => {
     await pg.scratch();
     const L = Array.from({ length: 20 }, (_, i) => `Line number ${i + 1} stays the same.`);
     const o = [...L.slice(0, 10), 'I like cats.', ...L.slice(10), 'Old ending.'].join('\n');
@@ -208,7 +227,7 @@ async function scenario(browser, name, fn, opts) {
     check('fold option off', (await pg.$$eval('.pdiff-fold', (e) => e.length)) === 0);
   });
 
-  await scenario(browser, 'buttons never overlap with large theme buttons', async (pg) => {
+  scenario(browser, 'buttons never overlap with large theme buttons', async (pg) => {
     await pg.scratch();
     await pg.click('[data-unit="line"]');
     await pg.compare('<div>\n  <textarea></textarea>\n<p>end</p>', '<div>\n  <textarea></textarea>\n  </div>\n<p>mid</p>\n  <div class="x">\n  </div>\n<p>end</p>');
@@ -216,7 +235,7 @@ async function scenario(browser, name, fn, opts) {
     check('button rows sit above the next block', ok);
   }, { css: '.menu_button{padding:14px 20px;font-size:18px;min-height:48px}' });
 
-  await scenario(browser, 'files: open, CRLF/BOM, binary reject, download', async (pg) => {
+  scenario(browser, 'files: open, CRLF/BOM, binary reject, download', async (pg) => {
     await pg.scratch();
     await pg.pick('#pdiff-ofile', FILES.inJson);
     await pg.pick('#pdiff-ifile', FILES.newJson);
@@ -235,7 +254,7 @@ async function scenario(browser, name, fn, opts) {
     check('toggle download name', dl2.suggestedFilename() === 'Main.txt');
   });
 
-  await scenario(browser, 'storage: full localStorage, migration, big file, reload', async (pg) => {
+  scenario(browser, 'storage: full localStorage, migration, big file, reload', async (pg) => {
     await pg.open();
     check('old localStorage draft migrated', (await pg.$$eval('.pdiff-item', (e) => e.map((x) => x.textContent))).includes('Main · 수정 중'));
     check('old localStorage key removed', await pg.evaluate(() => localStorage.getItem('pdiff:ws:A::main') === null));
@@ -266,14 +285,14 @@ async function scenario(browser, name, fn, opts) {
     }),
   });
 
-  await scenario(browser, 'minified one-line code', async (pg) => {
+  scenario(browser, 'minified one-line code', async (pg) => {
     await pg.scratch();
     await pg.pick('#pdiff-ofile', FILES.min1);
     const t0 = Date.now();
     await pg.pick('#pdiff-ifile', FILES.min2);
     await pg.waitForFunction(() => /^[1-9]/.test(document.getElementById('pdiff-navcnt').textContent));
     check('3 changes found', (await pg.textContent('#pdiff-navcnt')) === '3곳');
-    console.log(`    (diff took ${Date.now() - t0}ms)`);
+    say(`    (diff took ${Date.now() - t0}ms)`);
     const marks = await pg.$$eval('#pdiff-result mark', (ms) => ms.map((m) => `${m.className.replace('pdiff-', '')}:${m.textContent}`));
     check('only changed words highlighted', JSON.stringify(marks) === JSON.stringify(['rm:failed', 'grn:FAILED badly', 'grn:function added(){return 42;}', 'rm:abrupt', 'grn:stop']), marks);
     check('unchanged text folded by length', (await pg.innerText('#pdiff-result')).length < 4000);
@@ -281,7 +300,7 @@ async function scenario(browser, name, fn, opts) {
     check('apply all equals input', (await pg.val('#pdiff-orig')) === (await pg.val('#pdiff-input')));
   });
 
-  await scenario(browser, 'lazy load + cleanup screen', async (pg) => {
+  scenario(browser, 'lazy load + cleanup screen', async (pg) => {
     await pg.open();
     check('draft flag from index', (await pg.$$eval('.pdiff-item', (e) => e.map((x) => x.textContent))).includes('P · 수정 중'));
     await pg.click('#pdiff-clean');
@@ -311,7 +330,7 @@ async function scenario(browser, name, fn, opts) {
     await pg.click('#pdiff-mfoot button:last-child');
     await pg.waitForTimeout(300);
     const keys = await pg.evaluate(() => new Promise((res) => { const r = indexedDB.open('pdiff', 1); r.onsuccess = () => { const q = r.result.transaction('kv').objectStore('kv').getAllKeys(); q.onsuccess = () => res(q.result); }; }));
-    check('delete all leaves only the index', JSON.stringify(keys) === '["__meta"]', keys);
+    check('delete all leaves nothing', keys.length === 0, keys);
   }, {
     presets: { A: { prompts: [{ id: 'p', name: 'P', enabled: true, content: 'hi' }], prompts_unused: [] } },
     before: async (pg) => pg.evaluate((old) => new Promise((res) => {
@@ -329,7 +348,7 @@ async function scenario(browser, name, fn, opts) {
     }), Date.now() - 40 * 864e5),
   });
 
-  await scenario(browser, 'find & replace (whitespace-tolerant), list search', async (pg) => {
+  scenario(browser, 'find & replace (whitespace-tolerant), list search', async (pg) => {
     await pg.open();
     await pg.fill('#pdiff-search', 'return   1;');
     const ls = await pg.$$eval('#pdiff-list .pdiff-item', (e) => e.map((x) => x.textContent));
@@ -410,6 +429,9 @@ async function scenario(browser, name, fn, opts) {
     await pg.screenshot({ path: path.join(os.tmpdir(), 'pdiff-find.png') });
   });
 
+  require('./regressions.js')({ scenario, check, openPage, browser });
+
+  await runAll();
   await browser.close();
   fs.rmSync(TMP, { recursive: true, force: true });
   console.log(`\n${passed} passed, ${failed} failed`);
