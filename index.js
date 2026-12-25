@@ -219,14 +219,38 @@ mark.act[data-l]::after{background:#3c78f0}
 #tqe-strip .tqe-stripin{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:4px 0}
 #tqe-strip .tqe-stripin p{margin:0;font-size:.9em;opacity:.75;word-break:keep-all}
 #tqe-strip .menu_button{display:flex;align-items:center;gap:7px;width:auto;min-height:36px;margin:0;padding:6px 12px;white-space:normal}
-.tqe-news{text-align:left;word-break:keep-all;overflow-wrap:anywhere}
-.tqe-news h3{margin:0 0 12px;font-size:1.1em}
-.tqe-news section+section{margin-top:14px;padding-top:14px;border-top:1px solid color-mix(in srgb,currentColor 20%,transparent)}
-.tqe-news h4{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:1em}
-.tqe-news h4 span{padding:1px 7px;border:1px solid currentColor;border-radius:3px;font-size:.7em;font-weight:normal}
-.tqe-news h4 small{margin-left:auto;font-weight:normal;opacity:.65}
-.tqe-news ul{margin:0;padding-left:1.2em}
-.tqe-news li{margin:4px 0;line-height:1.5}
+/* 업데이트 내역 창 */
+dialog.tqe-news{--pd-nfg:var(--SmartThemeBodyColor,#e7e7e7);--pd-n1:color-mix(in srgb,var(--pd-nfg) 6%,transparent);--pd-n2:color-mix(in srgb,var(--pd-nfg) 11%,transparent);
+  --pd-nline:color-mix(in srgb,var(--pd-nfg) 14%,transparent);--pd-nmuted:color-mix(in srgb,var(--pd-nfg) 66%,transparent);
+  inset:0!important;margin:auto!important;width:min(400px,calc(100vw - 32px))!important;max-width:none!important;height:fit-content!important;min-height:0!important;max-height:75vh!important;padding:0!important;
+  border:1px solid var(--pd-nline)!important;border-radius:18px!important;background:var(--pd-nbg)!important;color:var(--pd-nfg);box-shadow:0 20px 60px #00000066;font-family:var(--mainFontFamily,inherit);font-size:var(--mainFontSize,15px);text-align:left}
+dialog.tqe-news[open]{display:flex;flex-direction:column;overflow:hidden}
+dialog.tqe-news::backdrop{background:#0000008c}
+.tqe-news *{box-sizing:border-box}
+.tqe-nhead{display:flex;align-items:center;gap:10px;min-height:54px;padding:14px 10px 10px 18px;flex:0 0 auto}
+.tqe-news h2{margin:0;font-size:1.05em;font-weight:600;line-height:1.35}
+.tqe-news h3{flex:1;margin:0;font-size:1em;font-weight:650;line-height:1.4}
+.tqe-nchip{flex:none;padding:2px 9px;border-radius:999px;background:var(--pd-n2);color:var(--pd-nmuted);font-size:.76em;line-height:1.6;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tqe-nchip.now{background:var(--pd-nfg);color:var(--pd-non)}
+.tqe-nclose{appearance:none;flex:none;display:grid;place-items:center;width:40px;height:40px;margin:0 0 0 auto;padding:0;border:0;border-radius:10px;background:none;color:inherit;font-size:1.05em;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.tqe-nclose>i{opacity:.8}
+.tqe-nclose:is(:hover,:focus-visible){background:var(--pd-n2)}
+.tqe-nbody{padding:2px 14px 14px;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}
+.tqe-news :is(section,details){margin:0;padding:14px 16px;border-radius:14px;background:var(--pd-n1)}
+.tqe-news :is(section,details)+:is(section,details){margin-top:10px}
+.tqe-news :is(section>header,summary){display:flex;align-items:center;gap:10px}
+.tqe-news summary{list-style:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.tqe-news summary::-webkit-details-marker{display:none}
+.tqe-news summary::after{content:"";flex:none;width:7px;height:7px;margin:-3px 3px 0 0;border:solid currentColor;border-width:0 1.5px 1.5px 0;opacity:.6;transform:rotate(45deg)}
+.tqe-news details[open]>summary::after{margin-top:4px;transform:rotate(225deg)}
+.tqe-nicon{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:9px;background:var(--pd-n2);font-size:.82em}
+.tqe-news h4{display:flex;align-items:baseline;justify-content:space-between;margin:16px 0 0;font-size:.9em;font-weight:650}
+.tqe-news h4 small{color:var(--pd-nmuted);font-weight:normal}
+.tqe-news ul{margin:10px 0 0;padding:0;list-style:none}
+.tqe-news li{margin:0;padding:10px 0;border-top:1px solid var(--pd-nline)}
+.tqe-news li:last-child{padding-bottom:0}
+.tqe-news li b{display:block;margin-bottom:3px;font-size:.94em;font-weight:600}
+.tqe-news li span{color:var(--pd-nmuted);font-size:.9em;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere}
 `;
 
   /* ===== src/01-start.js ===== */
@@ -2908,32 +2932,64 @@ ${$('orig').value}
 
   /* ===== src/12-news.js ===== */
   /* ---------- 확장 칸의 TQE 줄과 업데이트 내역 ---------- */
-  // 새것이 위. 쉬운 말(해요체)로 짧게. 버전을 올릴 때 맨 위 칸에 version을 적음 (manifest.json과 같은지 tests/news.js가 확인)
+  // 새것이 위. [짧은 이름, 설명]을 쉬운 말(해요체)로. added: 새 기능, fixed: 오류 수정
+  // 버전을 올릴 때 맨 위 칸에 version을 적음 (manifest.json과 같은지 tests/news.js가 확인)
   // version이 빈 칸: 버전 번호를 올리지 않고 먼저 내보낸 것. 맨 위에 하나만 둘 수 있음
   const NEWS = [
-    { version: '', date: '2026-12-25', items: [
-      '확장 메뉴에 TQE 줄이 생겼어요. 이름 옆 버전을 누르면 이 업데이트 내역이 나와요.',
-      '프롬쌤에게 월드인포를 연결할 수 있어요(🌐). 캐릭터 카드에 연결하는 것처럼 모든 토글에서 알고 답해요.',
-      '프롬쌤에게 함께 보여줄 토글과 월드인포 항목을 골라서 물어볼 수 있어요.',
+    { version: '', date: '2026-12-25', added: [
+      ['업데이트 내역', '확장 메뉴의 TQE 줄에서 이름 옆 버전을 누르면 바뀐 내용이 나와요.'],
+      ['프롬쌤에게 월드인포 연결', '🌐에서 고른 월드인포를 모든 토글에서 알고 답해요. 캐릭터 카드에 연결하는 것과 같아요.'],
+      ['함께 볼 토글 · 월드인포', '프롬쌤에게 함께 보여줄 토글과 월드인포 항목을 골라서 물어볼 수 있어요.'],
     ] },
-    { version: '1.1.0', date: '2026-12-24', items: [
-      '프롬쌤에게 주는 안내문을 ⚙에서 직접 고칠 수 있어요.',
-      '프롬쌤이 setvar, getvar, if 같은 변수도 알고 봐요.',
+    { version: '1.1.0', date: '2026-12-24', added: [
+      ['프롬쌤 안내문', '쌤에게 주는 안내문을 ⚙에서 직접 고칠 수 있어요.'],
+      ['변수', '프롬쌤이 setvar, getvar, if 같은 변수도 알고 봐요.'],
     ] },
-    { version: '1.0.0', date: '2026-12-24', items: [
-      'SillyTavern 확장으로 옮겼어요. 업데이트는 확장 관리에서 받아요.',
-      'AI에게 프롬프트를 물어보는 프롬쌤이 생겼어요. 받은 수정본은 비교 칸에 넣어서 원하는 곳만 적용해요.',
-      '다른 앱으로 넘어가거나 바로 새로고침해도 쓰던 내용이 남아요.',
+    { version: '1.0.0', date: '2026-12-24', added: [
+      ['확장', 'SillyTavern 확장으로 옮겼어요. 업데이트는 확장 관리에서 받아요.'],
+      ['프롬쌤', 'AI에게 프롬프트를 물어보고, 받은 수정본은 비교 칸에 넣어서 원하는 곳만 적용해요.'],
+      ['쓰던 내용 보관', '다른 앱으로 넘어가거나 바로 새로고침해도 쓰던 내용이 남아요.'],
     ] },
   ];
 
+  // 창에 쓸 불투명한 바탕색과, 글자색으로 칠한 곳 위의 글자색. 테마 바탕이 반투명일 수 있어서 계산
+  function newsTone() {
+    const probe = D.createElement('span');
+    probe.style.cssText = 'position:absolute;visibility:hidden;color:var(--SmartThemeBodyColor,#ddd);background-color:var(--SmartThemeBlurTintColor,#222)';
+    D.body.append(probe);
+    const cs = P.getComputedStyle(probe), read = (v) => (v.match(/[\d.]+/g) || []).map(Number), fg = read(cs.color), bg = read(cs.backgroundColor);
+    probe.remove();
+    const bright = (c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2], light = bright(fg) > 140; // 글자가 밝으면 어두운 테마
+    const base = light ? [24, 24, 27] : [250, 250, 249], alpha = bg[3] ?? 1, solid = base.map((v, i) => Math.round((bg[i] ?? v) * alpha + v * (1 - alpha)));
+    return { bg: `rgb(${((bright(solid) < 128) === light ? solid : base).join(' ')})`, on: light ? '#141416' : '#ffffff' };
+  }
+
   function openNews() {
-    const c = stCtx(), box = D.createElement('div');
-    box.className = `${ID}-news`;
-    box.innerHTML = `<h3>TQE 업데이트 내역</h3>${NEWS.map((v) => `<section>
-      <h4>${v.version ? `v${v.version}` : `v${VERSION} 이후`}${v.version === VERSION ? ' <span>지금 버전</span>' : ''}<small>${v.date}</small></h4>
-      <ul>${v.items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></section>`).join('')}`;
-    c.callGenericPopup(box, c.POPUP_TYPE.TEXT, '', { okButton: '닫기', allowVerticalScrolling: true });
+    const [now, ...old] = NEWS, icon = (n) => `<span class="${ID}-nicon"><i class="fa-solid ${n}" aria-hidden="true"></i></span>`;
+    const item = ([name, text]) => `<li><b>${esc(name)}</b><span>${esc(text)}</span></li>`;
+    const card = (title, name, list) => (list?.length
+      ? `<section><header>${icon(name)}<h3>${title}</h3><span class="${ID}-nchip">${list.length}</span></header><ul>${list.map(item).join('')}</ul></section>` : '');
+    const dlg = D.createElement('dialog');
+    dlg.className = `${ID}-news`;
+    dlg.setAttribute('aria-label', 'TQE 업데이트 내역');
+    dlg.innerHTML = `<div class="${ID}-nhead"><h2>이번 업데이트</h2><span class="${ID}-nchip now">${now.version || `${VERSION} 이후`}</span>
+        <button type="button" class="${ID}-nclose" title="닫기" aria-label="닫기"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
+      <div class="${ID}-nbody">${card('새 기능', 'fa-wand-magic-sparkles', now.added)}${card('오류 수정', 'fa-screwdriver-wrench', now.fixed)}
+        ${old.length ? `<details><summary>${icon('fa-clock-rotate-left')}<h3>지난 업데이트</h3><span class="${ID}-nchip">${old.length}</span></summary>
+          ${old.map((v) => `<h4>${v.version}<small>${v.date}</small></h4><ul>${[...(v.added || []), ...(v.fixed || [])].map(item).join('')}</ul>`).join('')}</details>` : ''}</div>`;
+    const tone = newsTone(), before = D.activeElement;
+    dlg.style.setProperty('--pd-nbg', tone.bg);
+    dlg.style.setProperty('--pd-non', tone.on);
+    // 창 안에서 누른 것이 뒤의 실리로 이어지면 확장 메뉴가 닫히거나 답변이 넘어감
+    ['mousedown', 'pointerdown', 'click', 'touchstart', 'touchend', 'keydown', 'keyup'].forEach((n) => dlg.addEventListener(n, (e) => e.stopPropagation()));
+    dlg.addEventListener('click', (e) => {
+      const r = dlg.getBoundingClientRect();
+      const out = e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+      if (out || e.target.closest(`.${ID}-nclose`)) dlg.close();
+    });
+    dlg.addEventListener('close', () => { dlg.remove(); before?.focus?.(); });
+    D.body.append(dlg);
+    dlg.showModal();
   }
 
   // 제목 줄에서 버전 글자를 누른 것인지. 테마 CSS가 버튼을 줄 전체로 늘려 놓기도 해서, 눌린 요소가 아니라 글자가 보이는 자리로 확인
@@ -3497,6 +3553,7 @@ ${$('orig').value}
     fab.remove();
     panel.remove();
     strip?.remove();
+    D.querySelector(`dialog.${ID}-news`)?.remove();
     style.remove();
     if (P[CLEANUP] === cleanup) delete P[CLEANUP];
   };

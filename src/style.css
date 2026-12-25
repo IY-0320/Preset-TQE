@@ -212,11 +212,35 @@ mark.act[data-l]::after{background:#3c78f0}
 #pdiff-strip .pdiff-stripin{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:4px 0}
 #pdiff-strip .pdiff-stripin p{margin:0;font-size:.9em;opacity:.75;word-break:keep-all}
 #pdiff-strip .menu_button{display:flex;align-items:center;gap:7px;width:auto;min-height:36px;margin:0;padding:6px 12px;white-space:normal}
-.pdiff-news{text-align:left;word-break:keep-all;overflow-wrap:anywhere}
-.pdiff-news h3{margin:0 0 12px;font-size:1.1em}
-.pdiff-news section+section{margin-top:14px;padding-top:14px;border-top:1px solid color-mix(in srgb,currentColor 20%,transparent)}
-.pdiff-news h4{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:1em}
-.pdiff-news h4 span{padding:1px 7px;border:1px solid currentColor;border-radius:3px;font-size:.7em;font-weight:normal}
-.pdiff-news h4 small{margin-left:auto;font-weight:normal;opacity:.65}
-.pdiff-news ul{margin:0;padding-left:1.2em}
-.pdiff-news li{margin:4px 0;line-height:1.5}
+/* 업데이트 내역 창 */
+dialog.pdiff-news{--pd-nfg:var(--SmartThemeBodyColor,#e7e7e7);--pd-n1:color-mix(in srgb,var(--pd-nfg) 6%,transparent);--pd-n2:color-mix(in srgb,var(--pd-nfg) 11%,transparent);
+  --pd-nline:color-mix(in srgb,var(--pd-nfg) 14%,transparent);--pd-nmuted:color-mix(in srgb,var(--pd-nfg) 66%,transparent);
+  inset:0!important;margin:auto!important;width:min(400px,calc(100vw - 32px))!important;max-width:none!important;height:fit-content!important;min-height:0!important;max-height:75vh!important;padding:0!important;
+  border:1px solid var(--pd-nline)!important;border-radius:18px!important;background:var(--pd-nbg)!important;color:var(--pd-nfg);box-shadow:0 20px 60px #00000066;font-family:var(--mainFontFamily,inherit);font-size:var(--mainFontSize,15px);text-align:left}
+dialog.pdiff-news[open]{display:flex;flex-direction:column;overflow:hidden}
+dialog.pdiff-news::backdrop{background:#0000008c}
+.pdiff-news *{box-sizing:border-box}
+.pdiff-nhead{display:flex;align-items:center;gap:10px;min-height:54px;padding:14px 10px 10px 18px;flex:0 0 auto}
+.pdiff-news h2{margin:0;font-size:1.05em;font-weight:600;line-height:1.35}
+.pdiff-news h3{flex:1;margin:0;font-size:1em;font-weight:650;line-height:1.4}
+.pdiff-nchip{flex:none;padding:2px 9px;border-radius:999px;background:var(--pd-n2);color:var(--pd-nmuted);font-size:.76em;line-height:1.6;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pdiff-nchip.now{background:var(--pd-nfg);color:var(--pd-non)}
+.pdiff-nclose{appearance:none;flex:none;display:grid;place-items:center;width:40px;height:40px;margin:0 0 0 auto;padding:0;border:0;border-radius:10px;background:none;color:inherit;font-size:1.05em;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pdiff-nclose>i{opacity:.8}
+.pdiff-nclose:is(:hover,:focus-visible){background:var(--pd-n2)}
+.pdiff-nbody{padding:2px 14px 14px;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}
+.pdiff-news :is(section,details){margin:0;padding:14px 16px;border-radius:14px;background:var(--pd-n1)}
+.pdiff-news :is(section,details)+:is(section,details){margin-top:10px}
+.pdiff-news :is(section>header,summary){display:flex;align-items:center;gap:10px}
+.pdiff-news summary{list-style:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pdiff-news summary::-webkit-details-marker{display:none}
+.pdiff-news summary::after{content:"";flex:none;width:7px;height:7px;margin:-3px 3px 0 0;border:solid currentColor;border-width:0 1.5px 1.5px 0;opacity:.6;transform:rotate(45deg)}
+.pdiff-news details[open]>summary::after{margin-top:4px;transform:rotate(225deg)}
+.pdiff-nicon{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:9px;background:var(--pd-n2);font-size:.82em}
+.pdiff-news h4{display:flex;align-items:baseline;justify-content:space-between;margin:16px 0 0;font-size:.9em;font-weight:650}
+.pdiff-news h4 small{color:var(--pd-nmuted);font-weight:normal}
+.pdiff-news ul{margin:10px 0 0;padding:0;list-style:none}
+.pdiff-news li{margin:0;padding:10px 0;border-top:1px solid var(--pd-nline)}
+.pdiff-news li:last-child{padding-bottom:0}
+.pdiff-news li b{display:block;margin-bottom:3px;font-size:.94em;font-weight:600}
+.pdiff-news li span{color:var(--pd-nmuted);font-size:.9em;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere}

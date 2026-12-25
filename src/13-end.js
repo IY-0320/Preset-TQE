@@ -117,6 +117,7 @@
     fab.remove();
     panel.remove();
     strip?.remove();
+    D.querySelector(`dialog.${ID}-news`)?.remove();
     style.remove();
     if (P[CLEANUP] === cleanup) delete P[CLEANUP];
   };
