@@ -32,7 +32,16 @@
 
   const loadedName = () => { try { return thCall('getLoadedPresetName') || ''; } catch (e) { return ''; } };
   // 지금 쓰고 있는 프리셋이면 'in_use'(화면에 보이는 상태, 저장 안 한 수정 포함)에서 읽기
-  const readPreset = async (name) => thCall('getPreset', name && name === loadedName() ? 'in_use' : name);
+  const readPreset = async (name) => {
+    const from = name && name === loadedName() ? 'in_use' : name;
+    const pr = await thCall('getPreset', from);
+    // 직접 만든 프리셋 파일처럼 system_prompt 값이 없는 토글은 Tavern Helper가 내용을 빼고 줘서 채우기
+    allPrompts(pr).filter((p) => p.content === undefined).forEach((p) => {
+      const o = rawPreset(from)?.prompts.find((x) => x && x.identifier === p.id);
+      if (o && !o.marker && typeof o.content === 'string') p.content = o.content;
+    });
+    return pr;
+  };
   // 순서 목록에만 있고 실제로는 없는 토글은 빈 값으로 올 수 있어서 거르기
   const allPrompts = (pr) => [...(pr.prompts || []), ...(pr.prompts_unused || [])].filter(Boolean);
   const samePrompt = (x, target) => (target.id !== undefined ? x.id === target.id : x.name === target.name);
@@ -42,7 +51,62 @@
     return t;
   }
 
+  // 실리가 갖고 있는 원본 프리셋. 읽을 수 없는 버전이면 null
+  function rawPreset(name) {
+    try {
+      const c = stCtx();
+      if (name === 'in_use') return c.chatCompletionSettings?.prompts ? c.chatCompletionSettings : null;
+      const { presets, preset_names: names } = c.getPresetManager('openai').getPresetList();
+      return presets[names[name]]?.prompts ? presets[names[name]] : null;
+    } catch (e) { return null; }
+  }
+  async function stPost(url, body) {
+    const r = await P.fetch(url, { method: 'POST', headers: stCtx().getRequestHeaders(), body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(`실리 서버가 ${r.status} 오류를 보냈어요`);
+    return r.json();
+  }
+  const savePresetFile = (name, preset) => stPost('/api/presets/save', { apiId: 'openai', name, preset });
+  const rawOrder = (raw) => (raw.prompt_order || []).find((o) => String(o.character_id) === '100001')?.order;
+
+  // 원본에서 change가 바꾸는 부분만 고치기. Tavern Helper로 저장하면 프리셋을 통째로 다시 써서
+  // 토글의 트리거, 정규식 옵션, 컨텍스트 잠금 같은 다른 값까지 바뀜
+  // change는 두 번 실행될 수 있음 (저장할 사본에 한 번, 저장된 뒤 실리의 목록에 한 번)
+  async function editRaw(name, change) {
+    if (name === 'in_use') {
+      const raw = rawPreset(name);
+      change(raw);
+      stCtx().saveSettingsDebounced();
+      // 실리의 빠른 수정 칸에 옛 내용이 남아 있으면, 눌렀다 나올 때 그 내용으로 되돌아감
+      ['main', 'nsfw', 'jailbreak'].forEach((id) => {
+        const box = D.getElementById(`${id}_prompt_quick_edit_textarea`), p = raw.prompts.find((x) => x && x.identifier === id);
+        if (box && p && box !== D.activeElement) box.value = p.content ?? '';
+      });
+      // 실리의 프롬프트 목록과 토큰 수 다시 그리기. 실리 화면 쪽에서 불러와야 같은 모듈이 옴 (스크립트는 iframe 안에 있음)
+      P.Function('return import("/scripts/openai.js")')().then((m) => m.promptManager?.renderDebounced()).catch((e) => console.warn('[pdiff] 실리 목록을 다시 그리지 못함', e));
+      return;
+    }
+    const copy = JSON.parse(JSON.stringify(rawPreset(name)));
+    change(copy);
+    await savePresetFile(name, copy); // 실패하면 실리의 목록은 그대로
+    try { change(rawPreset(name)); } catch (e) { console.warn('[pdiff] 저장하는 동안 실리의 프리셋이 바뀜', e); }
+  }
+
   async function writeOne(name, target, fn) {
+    if (rawPreset(name)) {
+      await editRaw(name, (raw) => {
+        const p = raw.prompts.find((x) => x && x.identifier === target.id);
+        if (!p) throw new Error('프리셋에서 해당 토글을 찾지 못했어요');
+        const v = {};
+        fn(v);
+        if ('content' in v) p.content = v.content;
+        if ('enabled' in v) {
+          const o = rawOrder(raw)?.find((x) => x.identifier === target.id);
+          if (o) o.enabled = v.enabled;
+          if (!o || 'enabled' in p) p.enabled = v.enabled;
+        }
+      });
+      return;
+    }
     const edit = (pr) => {
       ['prompts', 'prompts_unused'].forEach((k) => { if (pr[k]) pr[k] = pr[k].filter(Boolean); });
       fn(findPrompt(pr, target));
@@ -51,19 +115,34 @@
     if (th('updatePresetWith')) await thCall('updatePresetWith', name, edit);
     else await thCall('replacePreset', name, edit(await thCall('getPreset', name)));
   }
-  // fn은 값을 '설정'만 하는 함수여야 함 (두 번 실행될 수 있음)
+
+  // 프리셋 쓰기는 한 번에 하나씩 (늦게 끝난 저장이 앞의 내용으로 덮어쓰지 않게)
+  let writeLine = Promise.resolve();
+  function inLine(job) {
+    const p = writeLine.then(job);
+    writeLine = p.catch(() => {});
+    return p;
+  }
+  // fn은 content나 enabled를 '설정'만 하는 함수여야 함 (두 번 실행될 수 있음)
   // 지금 쓰고 있는 프리셋이면 파일과 'in_use' 둘 다 반영 → 바로 적용 + 실리의 저장 안 된 다른 수정도 유지
   // name은 시작할 때의 프리셋 이름: 저장하는 동안 다른 프리셋으로 바꿔도 원래 프리셋에만 쓰기
   // 반환: 프리셋 파일에도 썼으면 true (실리에서 새로 만들고 프리셋을 아직 저장하지 않은 토글이면 false)
-  async function writePrompt(name, target, fn) {
+  const writePrompt = (name, target, fn) => inLine(async () => {
     if (name === 'in_use') { await writeOne(name, target, fn); return false; }
     const live = name === loadedName();
-    const inFile = !live || allPrompts(await thCall('getPreset', name)).some((x) => samePrompt(x, target));
+    const v = {}, raw = rawPreset(name);
+    fn(v);
+    // 토글 순서가 없는 예전 프리셋 파일에는 켜고 끈 것을 적을 곳이 없음
+    const noPlace = 'enabled' in v && raw && !rawOrder(raw);
+    const inFile = !live || (!noPlace && allPrompts(await thCall('getPreset', name)).some((x) => samePrompt(x, target)));
     if (inFile) await writeOne(name, target, fn);
-    if (live && name === loadedName()) await writeOne('in_use', target, fn);
+    if (name === loadedName()) {
+      // 저장하는 동안 실리에서 이 프리셋을 골랐으면 옛 내용을 불러왔을 수 있어서 그때도 쓰기
+      try { await writeOne('in_use', target, fn); } catch (e) { if (live) throw e; console.warn('[pdiff] 지금 쓰는 설정에는 쓰지 못함', e); }
+    }
     else if (!inFile) throw new Error('저장하는 동안 프리셋이 바뀌었어요');
     return inFile;
-  }
+  });
   const LIVE_ONLY = '지금 쓰는 설정에만 반영했어요. 실리에서 프리셋을 저장해야 프리셋에도 남아요';
 
   async function fillPresetNames() {

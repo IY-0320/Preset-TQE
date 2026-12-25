@@ -244,3 +244,9 @@ dialog.pdiff-news::backdrop{background:#0000008c}
 .pdiff-news li:last-child{padding-bottom:0}
 .pdiff-news li b{display:block;margin-bottom:3px;font-size:.94em;font-weight:600}
 .pdiff-news li span{color:var(--pd-nmuted);font-size:.9em;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere}
+
+/* 새 토글 / 새 프리셋 */
+.pdiff-make label{display:block}
+.pdiff-make .text_pole{width:100%;margin:2px 0 0!important;font-size:14px!important;height:auto!important;padding:6px}
+.pdiff-make .pdiff-chk{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;padding:4px 0}
+.pdiff-make .pdiff-chk input{margin:0;flex:0 0 auto}

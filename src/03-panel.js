@@ -31,10 +31,14 @@
         <button class="${ID}-btn menu_button" id="${ID}-close1">✕</button>
       </div>
       <input id="${ID}-search" class="text_pole" type="search" placeholder="토글 이름/내용 검색">
-      <div class="${ID}-row">
+      <div class="${ID}-row" style="gap:4px">
         <button class="${ID}-btn menu_button sm" data-filter="all">전체</button>
         <button class="${ID}-btn menu_button sm" data-filter="on">켜진 것</button>
         <button class="${ID}-btn menu_button sm" data-filter="draft">수정 중</button>
+        <span class="${ID}-row nowrap" style="gap:4px;margin-left:auto">
+        <button class="${ID}-btn menu_button sm" id="${ID}-newtog" title="이 프리셋에 새 토글 추가">＋ 토글</button>
+        <button class="${ID}-btn menu_button sm" id="${ID}-newpre" title="실리의 Default에서 새 프리셋 만들기">＋ 프리셋</button>
+        </span>
       </div>
       <div id="${ID}-list"></div>
     </div>

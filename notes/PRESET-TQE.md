@@ -21,6 +21,7 @@
   - 12-15 **치환할 때 줄바꿈 깨짐 수정**: 여러 줄에 걸쳐 찾은 곳을 한 줄로 적은 내용으로 바꾸면 원래 줄바꿈·들여쓰기를 살림(`adaptRep`). 바꿀 내용 칸을 여러 줄 입력칸으로(Enter 줄바꿈, Ctrl+Enter 바꾸기). 사용자가 예시로 확인 → OK.
   - 12-15 찾기에서 **기호 앞뒤 띄어쓰기 무시**: `color:red`로 `color: red` 찾기.
   - 12-24 **전체 점검 후 30개 수정**(오류 27, 최적화 3). 내용은 `CHANGELOG.md`, 재현 장면은 `tests/regressions.js`.
+  - 12-25 **새 토글 · 새 프리셋**(`08-make`)과 **바꾼 부분만 저장**(`editRaw`). 토글 이름 바꾸기, 순서 옮기기, 지우기는 아직 없음(사용자에게 넣을지 물어봄).
 - 스크립트를 **붙여넣기용**으로 달라고 하면 `node -p "require('./tools/build.js').bundle({ext:false,id:'pdiff'})"`를 `.js` 파일로 저장해서 보냅니다.
 - **확인한 것**: 실제 SillyTavern 1.20.1 + Tavern Helper 4.13.2를 클라우드에서 띄워 확장 켜짐, 토글 저장, 켜기/끄기, 새로고침 뒤 유지까지 확인했습니다.
 - **확인 못 한 것**: 실제 휴대폰에서의 동작.
@@ -28,13 +29,13 @@
 ## 1. 파일
 
 - `src/NN-이름.js`, `src/style.css`: 원본. 번호 순서대로 **한 함수 안에** 합쳐지므로 import 없이 서로의 변수와 함수를 씁니다. 순서가 중요합니다(위에서 만든 것을 아래에서 씀).
-  - 01 시작·Tavern Helper 찾기, 02 보관, 03 패널 모양, 04 비교 계산, 05 테마·프리셋 읽기/쓰기, 06 작업환경·되돌리기·이력, 07 팝업·정리, 08 저장·화면 전환·파일, 09 비교 표시, 10 이벤트, 11 찾기, 12 AI 선생님(`12-ask`)과 함께 볼 것 고르기(`12-refs`), 확장 칸의 TQE 줄과 업데이트 내역(`12-news`), 13 끝
+  - 01 시작·Tavern Helper 찾기, 02 보관, 03 패널 모양, 04 비교 계산, 05 테마·프리셋 읽기/쓰기, 06 작업환경·되돌리기·이력, 07 팝업·정리, 08 저장·화면 전환·파일(`08-detail`)과 새 토글·새 프리셋 만들기(`08-make`), 09 비교 표시, 10 이벤트, 11 찾기, 12 AI 선생님(`12-ask`)과 함께 볼 것 고르기(`12-refs`), 확장 칸의 TQE 줄과 업데이트 내역(`12-news`), 13 끝
 - `tools/build.js`: 합쳐서 두 가지를 만듭니다. **둘 다 만들어지는 파일**이라 직접 고치지 않습니다.
   - `index.js`: 확장. 화면 요소 이름이 `tqe-`로 시작합니다. `IS_EXT = true`, `P = window`.
   - `프리셋_토글_비교.json`: 예전 스크립트. `pdiff-`로 시작합니다. `P = window.parent`. 스크립트 `id`는 고정.
   - 보관 이름(`pdiff:…`)은 둘이 같습니다. 바꾸면 사용자의 초안과 이력이 끊깁니다.
 - `manifest.json`: 확장 정보. `version`은 화면(🧹 정리 창)에도 나옵니다.
-- `tests/run.js`: Playwright 테스트. `node tests/run.js`는 확장, `--script`는 스크립트로 돌립니다. 둘 다 `0 failed`여야 합니다. `node tests/run.js "two tabs"`처럼 장면 이름 일부만 적으면 그것만 돕니다. `tests/regressions.js`는 고친 문제별 재현 장면입니다(`run.js`가 부름). `tests/ask.js`는 AI 선생님, `tests/news.js`는 업데이트 내역 장면입니다.
+- `tests/run.js`: Playwright 테스트. `node tests/run.js`는 확장, `--script`는 스크립트로 돌립니다. 둘 다 `0 failed`여야 합니다. `node tests/run.js "two tabs"`처럼 장면 이름 일부만 적으면 그것만 돕니다. `tests/regressions.js`는 고친 문제별 재현 장면입니다(`run.js`가 부름). `tests/ask.js`는 AI 선생님, `tests/make.js`는 새 토글·새 프리셋, `tests/news.js`는 업데이트 내역 장면입니다.
 - `README.md`: 사용자용 기능 안내. `CHANGELOG.md`: 바뀐 내용 기록.
 
 ## 2. 고칠 때 순서
@@ -102,6 +103,12 @@
 
 ## 4. 쓰는 Tavern Helper API
 
+**프리셋은 Tavern Helper로 저장하지 않습니다.** Tavern Helper는 저장할 때 프리셋을 통째로 다시 써서 다른 값까지 바꿉니다(토글의 `injection_trigger`·`forbid_overrides`, 정규식의 `substituteRegex`, `max_context_unlocked`, `inline_image_quality`, 비어 있던 설정). 읽기만 Tavern Helper로 하고, 쓰기는 `editRaw`(05)로 합니다.
+- 파일: 실리의 목록(`getPresetManager('openai').getPresetList()`)에서 사본을 만들어 고치고 `/api/presets/save`로 저장한 뒤, 성공하면 실리의 목록도 같은 만큼 고칩니다. 실패하면 아무것도 바뀌지 않습니다.
+- 지금 쓰는 설정(`in_use`): `chatCompletionSettings`를 고치고 `saveSettingsDebounced`, 실리의 `openai.js`에서 `promptManager.renderDebounced`를 부릅니다(토큰 수도 다시 셈). 빠른 수정 칸의 글도 바꿉니다.
+- 쓰기는 `inLine`으로 한 번에 하나씩 합니다. 실리의 목록을 읽을 수 없는 예전 버전에서만 `updatePresetWith`를 씁니다.
+`loadPreset`은 이름만 바로 바뀌고 내용은 조금 뒤에 바뀌므로 `switchPreset`(08-make)으로 기다립니다.
+
 모두 `th(이름)` / `thCall(이름, …)`로 부릅니다(`P.TavernHelper`에서 찾고, 스크립트면 전역도 봄).
-`getPresetNames`, `getLoadedPresetName`, `getPreset`(동기), `updatePresetWith`(없으면 `replacePreset`), `isPresetPlaceholderPrompt`, `toastr`. 월드인포는 읽기만: `getWorldbookNames`, `getWorldbook`, `getCharWorldbookNames('current')`, `getChatWorldbookName('current')`, `getGlobalWorldbookNames`. AI 선생님은 `SillyTavern.getContext()`의 `ConnectionManagerRequestService`.
+`getPresetNames`, `getLoadedPresetName`, `getPreset`(동기), `updatePresetWith`(없으면 `replacePreset`), `isPresetPlaceholderPrompt`, `toastr`. 새 프리셋은 실리 서버의 `/api/presets/restore`(처음 상태의 Default)와 `/api/settings/get`(다른 기기에서 만든 이름 확인)을 읽어서 `/api/presets/save`로 만들고, 바꾸기는 `loadPreset`. 월드인포는 읽기만: `getWorldbookNames`, `getWorldbook`, `getCharWorldbookNames('current')`, `getChatWorldbookName('current')`, `getGlobalWorldbookNames`. AI 선생님은 `SillyTavern.getContext()`의 `ConnectionManagerRequestService`.
 새 API를 쓰기 전에는 st-maker 스킬의 `references/tavern-helper.d.ts`에서 확인합니다. 추측해서 쓰지 않습니다.

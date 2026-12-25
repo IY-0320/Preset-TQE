@@ -24,6 +24,8 @@
   panel.querySelectorAll('[data-filter]').forEach((b) => {
     b.onclick = () => { opt.filter = b.dataset.filter; saveOpt(); renderList(); };
   });
+  $('newtog').onclick = openNewToggle;
+  $('newpre').onclick = openNewPreset;
   $('back').onclick = backToList;
   $('compare').onclick = () => { setCompare(!$('cmp').classList.contains('open')); wsSchedule(); };
   $('save').onclick = doSave;
