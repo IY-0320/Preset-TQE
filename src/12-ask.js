@@ -72,11 +72,8 @@
   // 함께 보는 것(refText)을 뺀 앞부분. 보낼 때는 누른 순간의 내용으로 먼저 만들어 둠
   function askHead() {
     const scratch = isScratch(current), b = askInput();
-    let s = `${askGuide().trim().replaceAll('{이름}', () => askName())}
-
-${ASK_RULES}
-
-<자료>
+    const guide = askGuide().trim().replaceAll('{이름}', () => askName());
+    let s = `<자료>
 ${scratch ? '종류: 자유 비교 (프리셋과 상관없는 글)' : `프리셋: ${presetName}\n토글 이름: ${current.name || current.id || ''}\n역할(role): ${current.role || 'system'}`}
 
 <지금_내용>
@@ -84,9 +81,15 @@ ${$('orig').value}
 </지금_내용>
 `;
     if (b.trim()) s += `\n<비교할_내용${src ? ` 출처="${src.preset} / ${src.name}"` : ''}>\n${b}\n</비교할_내용>\n`;
-    return s;
+    return { guide, body: s, here: `${$('orig').value}\n${b}` };
   }
-  const askSystem = (head, r) => `${head}${refText(r)}</자료>`;
+  // 보낼 글 전체. roll: 월드인포의 확률을 실제로 굴림 (토큰 수를 어림할 때는 굴리지 않음)
+  function askMessages(head, r, history, q, roll) {
+    const msgs = [...history, { role: 'user', content: q }];
+    const wi = bookFire(r.books, msgs.map((m) => m.content), head.here, roll);
+    const sys = [bookText(wi.before), head.guide, bookText(wi.after), ASK_RULES + (wi.n ? `\n${BOOK_RULE}` : ''), `${head.body}${refText(r)}</자료>`];
+    return { n: wi.n, messages: [{ role: 'system', content: sys.filter(Boolean).join('\n\n') }, ...bookDepth(msgs, wi.depth)] };
+  }
   // 보낼 대화: 답을 받지 못한 질문은 빼고, 질문부터 시작하게
   function askHistory(msgs) {
     const out = [];
@@ -100,9 +103,9 @@ ${$('orig').value}
   }
   function askCost() {
     if (!askOpen() || !current) return;
-    const n = textStats([askSystem(askHead(), refsNow()), ...askHistory(ask.msgs).map((m) => m.content), $('askq').value].join('\n')).tokens;
-    const miss = refsNow().miss;
-    $('askcost').textContent = `한 번에 약 ${n.toLocaleString()}토큰을 보내요${miss ? ` · 찾을 수 없는 ${miss}개는 빼요` : ''}`;
+    const { n: wi, messages } = askMessages(askHead(), refsNow(), askHistory(ask.msgs), $('askq').value, false);
+    const n = textStats(messages.map((m) => m.content).join('\n')).tokens, miss = refsNow().miss;
+    $('askcost').textContent = `한 번에 약 ${n.toLocaleString()}토큰을 보내요${wi ? ` · 연결한 월드인포 항목 ${wi}개 포함` : ''}${miss ? ` · 찾을 수 없는 ${miss}개는 빼요` : ''}`;
   }
 
   /* ----- 답 표시 ----- */
@@ -294,7 +297,8 @@ ${$('orig').value}
       if (r.fail) toast('warning', '함께 보려고 고른 것을 읽지 못해서 빼고 물었어요');
       if (r.miss) toast('warning', `함께 보려고 고른 것 중 ${r.miss}개는 찾지 못해서 빼고 물었어요`);
       if (askOpen() && ask.key === key) refPut(r);
-      const messages = [{ role: 'system', content: askSystem(head, r) }, ...history, { role: 'user', content: text }];
+      if (r.lost.length) toast('warning', `연결한 월드인포를 읽지 못해서 빼고 물었어요: ${r.lost.join(', ')}`);
+      const { messages } = askMessages(head, r, history, text, true);
       const res = await stCtx().ConnectionManagerRequestService.sendRequest(profile.id, messages, Number(opt.askMax) || 8000,
         { stream: true, signal: job.ctl.signal, extractData: true, includePreset: true, includeInstruct: true });
       if (typeof res === 'function') {
@@ -436,6 +440,7 @@ ${$('orig').value}
   $('askprof').onchange = () => { opt.askProfile = $('askprof').value; saveOpt(); };
   $('asktog').onclick = openRefToggles;
   $('askwi').onclick = openRefWorld;
+  $('askbook').onclick = openBooks;
   const askSubmit = async () => {
     if (askLive()) { askStop(); return; }
     const t = $('askq').value;

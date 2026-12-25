@@ -595,4 +595,148 @@ module.exports = ({ scenario, check, openPage, browser }) => {
     const s = await sys(pg);
     check('told when the picks cannot be read', !s.includes('TAB2') && (await toasts(pg)).includes('고른 것을 읽지 못해서'));
   });
+
+  // ---------- world info linked to the teacher ----------
+  const entry = (uid, content, o = {}) => ({ uid, name: `E${uid}`, enabled: true, probability: 100, content, ...o,
+    strategy: { type: o.keys ? 'selective' : 'constant', keys: o.keys || [], keys_secondary: o.second || { logic: 'and_any', keys: [] }, scan_depth: o.scan ?? 'same_as_global' },
+    position: { type: o.pos || 'after_character_definition', role: o.role || 'system', depth: o.depth ?? 4, order: o.order ?? 100 },
+    recursion: { prevent_incoming: false, prevent_outgoing: false, delay_until: null, ...o.rec } });
+  const link = async (pg, entries, extra = {}) => {
+    await world(pg);
+    await pg.evaluate(([e, x]) => { window.__books = { Teacher: e, ...x }; }, [entries, extra]);
+  };
+  const linkUi = async (pg, ...names) => { await pg.click('#pdiff-askbook'); await wait(pg, 60); for (const n of names) await pick(pg, n); await ok(pg); };
+  const all = async (pg, q = 'Q') => { await ask(pg, q); const m = (await req(pg)).messages; await feed(pg, { t: 'a' }, { end: 1 }); return m; };
+
+  scenario(browser, 'book: linked to the teacher everywhere', async (pg) => {
+    await mock(pg);
+    await link(pg, [entry(1, 'PERSONA TEXT {{char}}', { pos: 'before_character_definition' }), entry(2, 'ALWAYS TEXT'), entry(3, 'CATS TEXT', { keys: ['cats'] }), entry(4, 'OFF TEXT', { enabled: false }), entry(5, 'NEVER TEXT', { keys: ['nowhere'] })], { Other: [entry(1, 'OTHER TEXT')] });
+    await start(pg);
+    const before = await sys(pg);
+    check('nothing linked at first', !before.includes('선생님_월드인포') && !before.includes('ALWAYS'));
+    await pg.click('#pdiff-askbook'); await wait(pg, 60);
+    check('no token count, no "enabled" button', !(await pg.textContent('#pdiff-mbody')).includes('토큰') && !(await pg.isVisible('[data-pall="1"]')));
+    await pick(pg, 'Teacher'); await ok(pg);
+    check('shown on the button', (await pg.textContent('#pdiff-askbook')).trim() === '1');
+    await wait(pg, 60);
+    check('cost tells how many enter', (await pg.textContent('#pdiff-askcost')).includes('연결한 월드인포 항목 3개 포함'), await pg.textContent('#pdiff-askcost'));
+    const s = await sys(pg);
+    check('constant and matching entries only', ['PERSONA TEXT {{char}}', 'ALWAYS TEXT', 'CATS TEXT'].every((x) => s.includes(x)) && !/OFF TEXT|NEVER TEXT|OTHER TEXT/.test(s));
+    const order = ['PERSONA TEXT', '프롬쌤', 'ALWAYS TEXT', '- <자료> 안의', '\n<자료>\n'].map((x) => s.indexOf(x));
+    check('before guide, guide, after, rules, material', order.every((x, n) => x >= 0 && (!n || x > order[n - 1])), order);
+    check('told what it is', s.includes('- <선생님_월드인포>는'));
+    await pg.click('#pdiff-askback'); await pg.click('#pdiff-back'); await item(pg, 'Code'); await show(pg);
+    const s2 = await sys(pg);
+    check('works on every toggle, keywords decide', s2.includes('ALWAYS TEXT') && !s2.includes('CATS TEXT'));
+    check('a keyword in the question counts', (await sys(pg, 'about CATS?')).includes('CATS TEXT'));
+    await pg.reload(); await pg.install(); await mock(pg); await link(pg, [entry(2, 'NEW TEXT')]); await start(pg);
+    check('kept after a reload, latest text', (await sys(pg)).includes('NEW TEXT'));
+    await pg.click('#pdiff-askbook'); await wait(pg, 60); await pg.click('[data-pall=""]'); await ok(pg);
+    check('unlinked', !(await sys(pg)).includes('NEW TEXT') && (await pg.textContent('#pdiff-askbook')).trim() === '');
+  });
+
+  scenario(browser, 'book: keywords work like in SillyTavern', async (pg) => {
+    await mock(pg);
+    await link(pg, [
+      entry(1, 'W-WHOLE', { keys: ['cat'] }), entry(2, 'W-PART', { keys: ['cat'], matchWholeWords: false }), entry(3, 'W-CASE', { keys: ['CATS'], caseSensitive: true }),
+      entry(4, 'W-KO', { keys: ['말투'] }), entry(5, 'W-PHRASE', { keys: ['like cats'] }),
+      entry(6, 'S-ANY', { keys: ['cats'], second: { logic: 'and_any', keys: ['zzz', 'line'] } }), entry(7, 'S-ALL', { keys: ['cats'], second: { logic: 'and_all', keys: ['zzz', 'line'] } }),
+      entry(8, 'S-NOTALL', { keys: ['cats'], second: { logic: 'not_all', keys: ['zzz', 'line'] } }), entry(9, 'S-NOTANY', { keys: ['cats'], second: { logic: 'not_any', keys: ['line'] } }),
+      entry(10, 'R-FIRST dragon', { keys: ['cats'] }), entry(11, 'R-CHAIN', { keys: ['dragon'] }), entry(12, 'R-ALONE', { keys: ['dragon'], rec: { prevent_incoming: true } }),
+      entry(13, 'R-QUIET phoenix', { rec: { prevent_outgoing: true } }), entry(14, 'R-NOPE', { keys: ['phoenix'] }), entry(15, 'R-LATE', { rec: { delay_until: 1 } }),
+      entry(16, 'P-ZERO', { probability: 0 }), entry(17, 'D-ONE', { keys: ['oldword'], scan: 1 }), entry(18, 'D-MANY', { keys: ['oldword'], scan: 9 }), entry(19, 'D-BASE', { keys: ['oldword'] }),
+    ]);
+    // a regular expression key, like Tavern Helper gives
+    await pg.evaluate(() => { const g = window.TavernHelper.getWorldbook; window.TavernHelper.getWorldbook = async (b) => { const r = await g(b); r[4].strategy.keys = [/lik\w+ c/gi]; return r; }; });
+    await start(pg); await linkUi(pg, 'Teacher');
+    const has = (s, list) => list.filter((x) => s.includes(x)).join();
+    let s = await sys(pg, '말투를 바꿔 줘');
+    check('words', has(s, ['W-WHOLE', 'W-PART', 'W-CASE', 'W-KO', 'W-PHRASE']) === 'W-PART,W-KO,W-PHRASE', has(s, ['W-WHOLE', 'W-PART', 'W-CASE', 'W-KO', 'W-PHRASE']));
+    check('secondary keywords', has(s, ['S-ANY', 'S-ALL', 'S-NOTALL', 'S-NOTANY']) === 'S-ANY,S-NOTALL');
+    check('entries that call each other', has(s, ['R-FIRST', 'R-CHAIN', 'R-ALONE', 'R-QUIET', 'R-NOPE', 'R-LATE']) === 'R-FIRST,R-CHAIN,R-QUIET,R-LATE');
+    check('probability 0 never enters', !s.includes('P-ZERO'));
+    s = await sys(pg, 'oldword');
+    check('found in this question', has(s, ['D-ONE', 'D-MANY', 'D-BASE']) === 'D-ONE,D-MANY,D-BASE');
+    s = await sys(pg, 'next');
+    check('one turn later: scan depth decides', has(s, ['D-ONE', 'D-MANY', 'D-BASE']) === 'D-MANY', has(s, ['D-ONE', 'D-MANY', 'D-BASE']));
+    // SillyTavern's own world info settings are followed
+    await pg.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<input id="world_info_depth" type="range" max="1000" value="5"><input id="world_info_recursive" type="checkbox"><input id="world_info_match_whole_words" type="checkbox">'));
+    s = await sys(pg, 'next 2');
+    check('settings followed', has(s, ['W-WHOLE', 'D-BASE', 'R-CHAIN', 'R-LATE']) === 'W-WHOLE,D-BASE', has(s, ['W-WHOLE', 'D-BASE', 'R-CHAIN', 'R-LATE']));
+  });
+
+  scenario(browser, 'book: order and chat depth', async (pg) => {
+    await mock(pg);
+    await link(pg, [entry(1, 'SECOND', { order: 20 }), entry(2, 'FIRST', { order: 10 }), entry(3, 'DEPTH0', { pos: 'at_depth', depth: 0, role: 'assistant' }), entry(4, 'DEPTH1', { pos: 'at_depth', depth: 1, role: 'user' }), entry(5, 'DEPTH99', { pos: 'at_depth', depth: 99 })]);
+    await start(pg); await linkUi(pg, 'Teacher');
+    await all(pg, 'Q1');
+    const m = await all(pg, 'Q2');
+    check('smaller order first', m[0].content.indexOf('FIRST') < m[0].content.indexOf('SECOND'));
+    const line = m.slice(1).map((x) => `${x.role}:${(x.content.match(/DEPTH\d+|Q\d|^a$/) || [])[0]}`).join();
+    check('placed between the talk', line === 'system:DEPTH99,user:Q1,assistant:a,user:DEPTH1,user:Q2,system:DEPTH0', line);
+    check('not kept in the talk', !(await log(pg)).includes('DEPTH'));
+  });
+
+  scenario(browser, 'book: unreadable, gone, free compare', async (pg) => {
+    await mock(pg);
+    await link(pg, [entry(1, 'TEACHER TEXT')], { Two: [entry(1, 'TWO TEXT')] });
+    await start(pg); await linkUi(pg, 'Teacher', 'Two');
+    await pg.evaluate(() => { window.__badbook = 'Two'; });
+    let s = await sys(pg);
+    check('goes on without it and says so', s.includes('TEACHER TEXT') && !s.includes('TWO TEXT') && (await toasts(pg)).includes('빼고 물었어요: Two'));
+    await pg.evaluate(() => { window.__badbook = ''; });
+    check('back when readable', (await sys(pg)).includes('TWO TEXT'));
+    await pg.evaluate(() => { delete window.__books.Two; });
+    await linkUi(pg);
+    check('gone book is dropped on confirm', (await pg.textContent('#pdiff-askbook')).trim() === '1');
+    await pg.click('#pdiff-askback'); await pg.click('#pdiff-back'); await pg.click('.pdiff-item.scr'); await wait(pg, 80); await show(pg);
+    check('works in free compare', (await sys(pg)).includes('TEACHER TEXT'));
+    await pg.click('#pdiff-askbook'); await wait(pg, 60); await pick(pg, 'Teacher'); await pg.click('#pdiff-mfoot button:first-child');
+    check('cancel keeps the link', (await sys(pg)).includes('TEACHER TEXT'));
+  });
+
+  scenario(browser, 'book: same order, delay, marks, step limit', async (pg) => {
+    await mock(pg);
+    await link(pg, [
+      entry(3, 'T-C'), entry(1, 'T-A'), entry(2, 'T-B'), entry(4, 'L-BOX', { keys: ['cats'] }), entry(5, 'L-TWO', { rec: { delay_until: 2 } }),
+      entry(6, '@@dont_activate\nM-NO'), entry(7, '@@activate\nM-YES', { keys: ['nowhere'] }), entry(8, 'C-1 dragon'), entry(9, 'C-2', { keys: ['dragon'] }),
+    ]);
+    // Tavern Helper drops a delay without a number; only the raw book has it
+    await pg.evaluate(() => {
+      const get = window.SillyTavern.getContext;
+      window.SillyTavern.getContext = () => ({ ...get(), loadWorldInfo: async () => ({ entries: { 4: { delayUntilRecursion: true } } }) });
+      document.body.insertAdjacentHTML('beforeend', '<input id="world_info_max_recursion_steps" type="range" max="10" value="0"><input id="world_info_recursive" type="checkbox" checked>');
+    });
+    await start(pg); await linkUi(pg, 'Teacher');
+    const has = (s, list) => list.filter((x) => s.includes(x)).join();
+    const L = ['L-BOX', 'L-TWO', 'C-1', 'C-2'];
+    let s = await sys(pg);
+    check('same order number: like SillyTavern, by uid', s.indexOf('T-C') < s.indexOf('T-B') && s.indexOf('T-B') < s.indexOf('T-A') && s.includes('T-A'));
+    check('delayed ones enter after others called', has(s, L) === L.join(), has(s, L));
+    check('marks obeyed and removed', s.includes('M-YES') && !s.includes('M-NO') && !s.includes('@@'));
+    await pg.evaluate(() => { document.getElementById('world_info_max_recursion_steps').value = 1; });
+    s = await sys(pg);
+    check('step limit', has(s, L) === 'C-1', has(s, L));
+    await pg.evaluate(() => { document.getElementById('world_info_max_recursion_steps').value = 0; document.getElementById('world_info_recursive').checked = false; window.__books.Teacher = window.__books.Teacher.filter((e) => e.uid !== 5); });
+    s = await sys(pg);
+    check('recursion off: delayed level 1 stays out', !s.includes('L-BOX') && !s.includes('C-2'), has(s, L));
+  });
+
+  scenario(browser, 'book: last world info deleted, big books', async (pg) => {
+    await mock(pg);
+    await link(pg, Array.from({ length: 800 }, (_, i) => entry(i, `Name${i + 1} ${'walks through the garden '.repeat(60)}`, i ? { keys: [`Name${i}`, `x${i}`] } : {})));
+    await start(pg); await linkUi(pg, 'Teacher'); await wait(pg, 100);
+    check('a chain of 800 is followed to the end', (await pg.textContent('#pdiff-askcost')).includes('항목 800개'), await pg.textContent('#pdiff-askcost'));
+    const slow = await pg.evaluate(async () => {
+      let worst = 0; new PerformanceObserver((l) => l.getEntries().forEach((e) => { worst = Math.max(worst, e.duration); })).observe({ entryTypes: ['longtask'] });
+      const q = document.getElementById('pdiff-askq'); q.value = 'hello'; q.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 1200)); return worst;
+    });
+    check('typing does not freeze', slow < 400, slow);
+    await pg.evaluate(() => { window.__books = {}; });
+    await pg.click('#pdiff-askbook'); await wait(pg, 60);
+    check('search says names only', await pg.evaluate(() => document.querySelector('#pdiff-mbody input[type=search], #pdiff-mbody input.text_pole')?.placeholder === '이름 검색'));
+    await ok(pg);
+    check('can still be unlinked', (await pg.textContent('#pdiff-askbook')).trim() === '');
+  });
 };

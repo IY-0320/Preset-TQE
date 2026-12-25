@@ -146,6 +146,7 @@
         <button class="${ID}-btn menu_button" id="${ID}-askback">← 뒤로</button>
         <b id="${ID}-askname"></b>
         <span class="${ID}-spacer"></span>
+        <button class="${ID}-btn menu_button" id="${ID}-askbook" title="선생님에게 월드인포 연결"></button>
         <button class="${ID}-btn menu_button" id="${ID}-askset" title="선생님 설정"><i class="fa-solid fa-gear"></i></button>
       </div>
       <select id="${ID}-askprof" class="text_pole" title="물어볼 연결 프로필"></select>
