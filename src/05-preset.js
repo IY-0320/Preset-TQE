@@ -258,6 +258,7 @@
   }
 
   function renderList() {
+    if (renderOrder()) return; // 순서 바꾸는 중
     renderFilters();
     const list = $('list');
     list.innerHTML = '';
@@ -283,11 +284,12 @@
       el.className = `${ID}-item` + (p.enabled ? ' en' : '') + (marker ? ' marker' : '');
       const badge = marker ? `<span class="${ID}-badge">자리 표시</span>` : un ? `<span class="${ID}-badge">미사용</span>` : '';
       const sw = un ? '' : `<i class="${ID}-sw fa-solid ${p.enabled ? 'fa-toggle-on' : 'fa-toggle-off'}"></i>`;
-      el.innerHTML = `<span class="${ID}-name">${esc(p.name || p.id || `(이름 없음 ${idx})`)}${draft ? `<span class="${ID}-draft"> · 수정 중</span>` : ''}</span>${badge}${sw}`;
+      el.innerHTML = `<span class="${ID}-name">${esc(p.name || p.id || `(이름 없음 ${idx})`)}${draft ? `<span class="${ID}-draft"> · 수정 중</span>` : ''}</span>${badge}<i class="${ID}-more fa-solid fa-ellipsis-vertical" title="토글 설정"></i>${sw}`;
       el.onclick = () => {
         if (marker) { toast('info', '채팅 기록·월드인포 같은 자리 표시 토글이라 내용이 없어요'); return; }
         openDetail(p);
       };
+      el.querySelector(`.${ID}-more`).addEventListener('click', (e) => { e.stopPropagation(); openToggleSet(p); });
       el.querySelector(`.${ID}-sw`)?.addEventListener('click', (e) => { e.stopPropagation(); toggleEnabled(p, el); });
       list.appendChild(el);
     });

@@ -250,3 +250,16 @@ dialog.pdiff-news::backdrop{background:#0000008c}
 .pdiff-make .text_pole{width:100%;margin:2px 0 0!important;font-size:14px!important;height:auto!important;padding:6px}
 .pdiff-make .pdiff-chk{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;padding:4px 0}
 .pdiff-make .pdiff-chk input{margin:0;flex:0 0 auto}
+
+/* 토글 설정 / 순서 바꾸기 */
+.pdiff-row.nowrap>#pdiff-search{flex:1 1 0;min-width:0;width:auto}
+.pdiff-more{flex:0 0 auto;font-size:16px;opacity:.55;width:38px;text-align:center;padding:10px 0;margin:-6px -10px}
+#pdiff-ordbar{display:none}
+.ordering #pdiff-ordbar{display:flex}
+.ordering #pdiff-listview>.pdiff-row:not(#pdiff-ordbar){display:none}
+.ordering .pdiff-item{cursor:default;user-select:none;-webkit-user-select:none}
+.ordering .pdiff-item.off .pdiff-name{opacity:.55}
+.pdiff-item.drag{outline:2px solid var(--SmartThemeQuoteColor,#4caf50);outline-offset:-2px}
+.pdiff-grip{flex:0 0 auto;font-size:18px;opacity:.6;padding:12px 14px;margin:-10px -12px -10px 0;cursor:grab;touch-action:none!important}
+/* 옆줄을 옮길 때 브라우저가 스크롤을 맞추면 위로 끌 때 맨 위까지 밀려 올라감 */
+.ordering #pdiff-list{overflow-anchor:none}

@@ -52,6 +52,7 @@
       else if (askOpen()) askClose();
       else if (fState.open) findClose();
       else if (detail) backToList();
+      else if (ord) orderCancel();
       else closePanel();
       return;
     }

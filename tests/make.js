@@ -94,7 +94,7 @@ module.exports = ({ scenario, check, browser }) => {
     check('no chat history: at the end', (await pg.inputValue('.pdiff-make [data-k="at"]')) === '1');
     check('depth hidden first', !(await pg.isVisible('.pdiff-make [data-k="depth"]')));
     await set(pg, 'name', 'Deep'); await pg.selectOption('.pdiff-make [data-k="at"]', '0');
-    await pg.selectOption('.pdiff-make [data-k="pos"]', 'in_chat'); await set(pg, 'depth', '2'); await pg.uncheck('.pdiff-make [data-k="on"]');
+    await pg.selectOption('.pdiff-make [data-k="pos"]', '1'); await set(pg, 'depth', '2'); await pg.uncheck('.pdiff-make [data-k="on"]');
     await ok(pg, 300);
     const s = await get(pg), p = s.disk.B.prompts.at(-1);
     check('written as chosen', names(s.disk.B) === 'Deep-,Main' && p.injection_position === 1 && p.injection_depth === 2, p);
@@ -258,5 +258,190 @@ module.exports = ({ scenario, check, browser }) => {
     await pg.click('.pdiff-item:has-text("Main") .pdiff-sw'); await wait(pg, 200);
     const s = await get(pg);
     check('nothing changed', JSON.stringify([s.disk, s.mem, s.live]) === JSON.stringify([was.disk, was.mem, was.live]) && s.T.at(-1).startsWith('E:'), s.T);
+  });
+
+  // ---------- toggle settings, delete, order ----------
+  const more = async (pg, name) => { await pg.click(`.pdiff-item:not(.scr):has(.pdiff-name:text-is("${name}")) .pdiff-more`); await wait(pg, 50); };
+  const btn = (pg, text) => pg.click(`#pdiff-mfoot button:text-is("${text}")`);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+  S('settings: change only what was changed', async (pg) => {
+    const was = await get(pg);
+    await more(pg, 'Main');
+    check('opens settings, not the editor', (await pg.textContent('#pdiff-mtitle')) === '토글 설정' && (await pg.evaluate(() => document.getElementById('pdiff-panel').dataset.view)) === 'list');
+    check('a built-in toggle cannot be deleted or taken out', !(await pg.textContent('#pdiff-mfoot')).includes('지우기') && !(await pg.textContent('.pdiff-make')).includes('빼기'));
+    await ok(pg);
+    let s = await get(pg);
+    check('nothing changed: nothing is sent', !s.open && !s.posts.length);
+    await more(pg, 'Main'); await set(pg, 'name', '본문'); await ok(pg, 200);
+    s = await get(pg);
+    const want = (raw) => { const c = JSON.parse(JSON.stringify(raw)); c.prompts[0].name = '본문'; return c; };
+    check('rename', same(s.disk.A, want(was.disk.A)) && same(s.mem.A, want(was.mem.A)) && same(s.live, want(was.live)), s.disk.A.prompts[0]);
+    check('list shows it', (await pg.textContent('#pdiff-list')).includes('본문'));
+    await more(pg, 'Code');
+    await pg.selectOption('.pdiff-make [data-k="role"]', 'assistant'); await pg.selectOption('.pdiff-make [data-k="pos"]', '1');
+    check('depth of the toggle', (await pg.inputValue('.pdiff-make [data-k="depth"]')) === '7');
+    await set(pg, 'depth', '1'); await pg.selectOption('.pdiff-make [data-k="at"]', '0'); await ok(pg, 200);
+    s = await get(pg);
+    const p = s.disk.A.prompts[2];
+    check('role, depth and place', p.role === 'assistant' && p.injection_position === 1 && p.injection_depth === 1 && names(s.disk.A) === 'Code,본문,Chat History' && names(s.live) === names(s.disk.A), [p, names(s.disk.A)]);
+    await more(pg, 'Chat History');
+    check('a marker can only be moved', !(await pg.$('.pdiff-make [data-k="name"]')) && !(await pg.textContent('#pdiff-mfoot')).includes('지우기'));
+    await pg.selectOption('.pdiff-make [data-k="at"]', '1'); await ok(pg, 200);
+    s = await get(pg);
+    check('marker moved', names(s.disk.A) === 'Code,Chat History,본문' && s.disk.A.prompts[1].marker === true, names(s.disk.A));
+  });
+
+  S('settings: take out of the list and put back', async (pg) => {
+    await more(pg, 'Code'); await pg.selectOption('.pdiff-make [data-k="at"]', 'out'); await ok(pg, 200);
+    let s = await get(pg);
+    check('out, but not deleted', names(s.disk.A) === 'Main,Chat History' && s.disk.A.prompts.length === 4, names(s.disk.A));
+    await more(pg, 'Unused'); await pg.selectOption('.pdiff-make [data-k="at"]', '1'); await ok(pg, 200);
+    s = await get(pg);
+    check('in, switched off', names(s.disk.A) === 'Main,Unused-,Chat History' && names(s.live) === names(s.disk.A) && s.T.at(-1).includes('꺼진'), [names(s.disk.A), s.T]);
+  });
+
+  S('settings from the editor keep the draft', async (pg) => {
+    await main(pg);
+    await pg.fill('#pdiff-orig', 'draft'); await pg.click('#pdiff-tset'); await set(pg, 'name', '새 이름'); await ok(pg, 250);
+    check('title and draft', (await pg.textContent('#pdiff-title')) === '새 이름' && (await pg.inputValue('#pdiff-orig')) === 'draft');
+    await pg.click('#pdiff-save'); await ok(pg, 250);
+    const s = await get(pg);
+    check('then saves', s.disk.A.prompts[0].content === 'draft' && s.disk.A.prompts[0].name === '새 이름' && !s.open, s.T);
+  });
+
+  S('delete', async (pg) => {
+    await pg.click('.pdiff-item:has-text("Code")'); await pg.waitForSelector('#pdiff-panel[data-view="detail"]');
+    await pg.fill('#pdiff-orig', 'unsaved <b>x</b>'); await wait(pg, 400);
+    await pg.click('#pdiff-tset'); await btn(pg, '지우기');
+    check('shows what will be lost', (await pg.textContent('#pdiff-mbody')).includes('unsaved <b>x</b>'));
+    await btn(pg, '취소');
+    let s = await get(pg);
+    check('cancel keeps it', !s.open && !s.posts.length && s.disk.A.prompts.length === 4);
+    await pg.click('#pdiff-tset'); await btn(pg, '지우기');
+    await pg.evaluate(() => { window.__fail = '/save'; });
+    await btn(pg, '지우기'); await wait(pg, 200);
+    s = await get(pg);
+    check('failed: still there, draft too', s.open && s.disk.A.prompts.length === 4 && s.live.prompts.length === 4 && s.view === 'detail' && (await pg.inputValue('#pdiff-orig')) === 'unsaved <b>x</b>', s.T);
+    await pg.evaluate(() => { window.__fail = ''; });
+    await btn(pg, '지우기'); await wait(pg, 300);
+    s = await get(pg);
+    check('gone everywhere', names(s.disk.A) === 'Main,Chat History' && s.disk.A.prompts.length === 3 && s.mem.A.prompts.length === 3 && names(s.live) === 'Main,Chat History' && s.live.prompts.length === 3, s.disk.A);
+    check('back in the list', s.view === 'list' && !s.open && !(await pg.textContent('#pdiff-list')).includes('Code'));
+    await wait(pg, 400);
+    check('no draft left', !(await pg.evaluate(() => new Promise((res) => { const r = indexedDB.open('pdiff', 1); r.onsuccess = () => { const q = r.result.transaction('kv').objectStore('kv').getAllKeys(); q.onsuccess = () => { r.result.close(); res(q.result.some((k) => String(k).includes('::x1'))); }; }; }))));
+  });
+
+  const grips = (pg) => pg.$$eval('.pdiff-grip', (e) => e.map((x) => { const r = x.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
+  S('order: drag, keyboard, save', async (pg) => {
+    await pg.evaluate(() => { // SillyTavern has a toggle the file does not have yet
+      window.__oai.prompts.push({ identifier: 'n1', name: 'Unsaved', content: '', system_prompt: false }); window.__oai.prompt_order[1].order.push({ identifier: 'n1', enabled: true });
+    });
+    await pg.click('#pdiff-refresh'); await wait(pg);
+    await pg.click('[data-filter="draft"]'); await pg.click('#pdiff-order');
+    check('shows every toggle in the list', (await pg.$$eval('.pdiff-item', (e) => e.length)) === 4 && !(await pg.isVisible('#pdiff-search')) && await pg.isVisible('#pdiff-ordok'));
+    const g = await grips(pg);
+    await pg.mouse.move(...g[2]); await pg.mouse.down(); await pg.mouse.move(g[0][0], g[1][1], { steps: 4 }); await pg.mouse.move(g[0][0], g[0][1] - 6, { steps: 4 }); await pg.mouse.up();
+    await pg.click('.pdiff-item >> nth=1', { position: { x: 20, y: 10 } });
+    check('dragged to the top, a tap does not open it', (await pg.$$eval('.pdiff-item .pdiff-name', (e) => e.map((x) => x.textContent).join())) === 'Code,Main,Chat History,Unsaved' && (await get(pg)).view === 'list');
+    await pg.focus('.pdiff-item:last-child .pdiff-grip'); await pg.keyboard.press('ArrowUp');
+    await pg.keyboard.press('Escape');
+    check('Escape asks before dropping changes', (await pg.textContent('#pdiff-mtitle')).includes('버릴까요'));
+    await btn(pg, '계속 바꾸기');
+    await pg.evaluate(() => { window.__fail = '/save'; });
+    await pg.click('#pdiff-ordok'); await wait(pg, 200);
+    let s = await get(pg);
+    check('failed: keeps the new order on screen', s.T.at(-1).startsWith('E:') && names(s.live) === 'Main,Chat History,Code,Unsaved' && await pg.isVisible('#pdiff-ordok'), s.T);
+    await pg.evaluate(() => { window.__fail = ''; });
+    await pg.click('#pdiff-ordok'); await wait(pg, 300);
+    s = await get(pg);
+    check('saved in both', names(s.disk.A) === 'Code,Main,Chat History' && names(s.live) === 'Code,Main,Unsaved,Chat History' && !(await pg.isVisible('#pdiff-ordok')), [names(s.disk.A), names(s.live)]);
+    await wait(pg, 300); await pg.click('#pdiff-order'); await pg.focus('.pdiff-grip'); await pg.keyboard.press('ArrowDown'); await pg.click('#pdiff-ordno'); await btn(pg, '버리기'); await wait(pg);
+    const t = await get(pg);
+    check('cancel changes nothing', same([t.disk, t.live], [s.disk, s.live]) && await pg.isVisible('#pdiff-search'));
+  });
+
+  S('order: a long list scrolls while dragging', async (pg) => {
+    await pg.evaluate(() => {
+      [window.__oai, window.__list[0], window.__disk.A].forEach((raw) => { for (let i = 0; i < 60; i++) { raw.prompts.push({ identifier: `k${i}`, name: `K${i}`, content: '', system_prompt: false }); raw.prompt_order[1].order.push({ identifier: `k${i}`, enabled: true }); } });
+    });
+    await pg.click('#pdiff-refresh'); await wait(pg);
+    await pg.click('#pdiff-order');
+    const g = await grips(pg), b = await pg.evaluate(() => document.getElementById('pdiff-list').getBoundingClientRect().bottom);
+    await pg.mouse.move(...g[0]); await pg.mouse.down(); await pg.mouse.move(g[0][0], b - 5, { steps: 5 });
+    await pg.waitForFunction(() => document.querySelector('.pdiff-item:last-child').classList.contains('drag'), null, { timeout: 15000 });
+    await pg.mouse.up();
+    await pg.click('#pdiff-ordok'); await wait(pg, 300);
+    const s = await get(pg);
+    check('first to last', names(s.disk.A).startsWith('Chat History,Code,K0') && names(s.disk.A).endsWith('K59,Main'), names(s.disk.A));
+  });
+
+  const longList = async (pg) => {
+    await pg.evaluate(() => {
+      [window.__oai, window.__list[0], window.__disk.A].forEach((raw) => { for (let i = 0; i < 100; i++) { raw.prompts.push({ identifier: `k${i}`, name: `K${i}`, content: '', system_prompt: false }); raw.prompt_order[1].order.push({ identifier: `k${i}`, enabled: true }); } });
+    });
+    await pg.click('#pdiff-refresh'); await wait(pg); await pg.click('#pdiff-order');
+    await pg.evaluate(() => { document.getElementById('pdiff-list').scrollTop = 2400; });
+  };
+  const rowsNow = (pg) => pg.$$eval('.pdiff-item .pdiff-name', (e) => e.map((x) => x.textContent).join());
+  const box = (pg) => pg.evaluate(() => { const r = document.getElementById('pdiff-list').getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
+
+  S('order: holding still, dragging up, redraw while dragging', async (pg) => {
+    await longList(pg);
+    const b = await box(pg), was = await rowsNow(pg);
+    for (const g of (await grips(pg)).filter((x) => (x[1] > b.top + 4 && x[1] < b.top + 40) || (x[1] < b.bottom - 4 && x[1] > b.bottom - 40))) {
+      await pg.mouse.move(...g); await pg.mouse.down(); await wait(pg, 250); await pg.mouse.up();
+    }
+    check('pressing a grip near the edge moves nothing', (await rowsNow(pg)) === was);
+    const g = (await grips(pg)).find((x) => x[1] > b.top + 150);
+    await pg.mouse.move(...g); await pg.mouse.down(); await pg.mouse.move(g[0], b.top + 20, { steps: 4 });
+    const at = () => pg.evaluate(() => [...document.querySelectorAll('.pdiff-item')].findIndex((x) => x.classList.contains('drag')));
+    const a = await at(); await wait(pg, 300); const z = await at();
+    check('dragging up scrolls steadily', z < a && z > 5, [a, z]);
+    await pg.keyboard.press('Escape');
+    check('Escape while dragging asks first', (await pg.textContent('#pdiff-mtitle')).includes('버릴까요') && !(await pg.$('.drag')));
+    await pg.mouse.up(); await btn(pg, '버리기');
+    await pg.evaluate(() => { document.getElementById('pdiff-list').scrollTop = 1000; }); await wait(pg, 300);
+    check('the list does not scroll by itself afterwards', (await pg.evaluate(() => document.getElementById('pdiff-list').scrollTop)) === 1000);
+    await wait(pg, 200); await pg.click('#pdiff-order');
+    const h = await grips(pg);
+    await pg.mouse.move(...h[0]); await pg.mouse.down(); await pg.mouse.move(h[0][0], h[2][1] + 8, { steps: 4 });
+    const moved = await rowsNow(pg);
+    await pg.evaluate(() => document.getElementById('pdiff-refresh').click()); await wait(pg, 200);
+    check('a redraw ends the drag and keeps the move', !(await pg.$('.drag')) && (await rowsNow(pg)) === moved && !moved.startsWith('Main'));
+    await pg.mouse.up();
+  });
+
+  S('order: a second press does not close the panel', async (pg) => {
+    await pg.click('#pdiff-order');
+    const r = await (await pg.$('#pdiff-ordok')).boundingBox();
+    for (let i = 0; i < 2; i++) { await pg.mouse.click(r.x + r.width / 2, r.y + r.height / 2); await wait(pg, 100); }
+    check('still open', await pg.isVisible('#pdiff-list') && !(await pg.isVisible('#pdiff-ordok')));
+  });
+
+  S('odd presets: no role, listed twice, the same id twice, only in SillyTavern', async (pg) => {
+    await pg.evaluate(() => {
+      [window.__oai, window.__list[0], window.__disk.A].forEach((raw) => {
+        delete raw.prompts[2].role;
+        raw.prompt_order[1].order.push({ identifier: 'x1', enabled: true });
+        raw.prompts.push({ identifier: 'd', name: 'D1', content: '1', system_prompt: false }, { identifier: 'd', name: 'D2', content: '2', system_prompt: false });
+      });
+      window.__oai.prompt_order[1].order.unshift({ identifier: 'u1', enabled: true });
+    });
+    await pg.click('#pdiff-refresh'); await wait(pg);
+    await more(pg, 'D2');
+    let s = await get(pg);
+    check('the same id twice: refused', !s.open && s.T.at(-1).startsWith('W:'), s.T);
+    await more(pg, 'Unused'); await pg.selectOption('.pdiff-make [data-k="at"]', '1'); await ok(pg, 200);
+    s = await get(pg);
+    check('on in SillyTavern only: on in the file too', names(s.disk.A) === 'Main,Unused,Chat History,Code,Code' && names(s.live) === names(s.disk.A), [names(s.disk.A), names(s.live)]);
+    await pg.click('#pdiff-order');
+    check('listed twice: one row', (await rowsNow(pg)) === 'Main,Unused,Chat History,Code');
+    await pg.focus('.pdiff-item:last-child .pdiff-grip'); await pg.keyboard.press('ArrowUp'); await pg.click('#pdiff-ordok'); await wait(pg, 600);
+    s = await get(pg);
+    check('saved as on the screen', names(s.disk.A) === 'Main,Unused,Code,Chat History', names(s.disk.A));
+    await more(pg, 'Code'); await pg.selectOption('.pdiff-make [data-k="pos"]', '1'); await ok(pg, 200);
+    s = await get(pg);
+    check('a missing role is written with a depth', s.disk.A.prompts[2].role === 'system' && s.disk.A.prompts[2].injection_position === 1, s.disk.A.prompts[2]);
   });
 };

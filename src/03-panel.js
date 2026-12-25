@@ -30,7 +30,10 @@
         <button class="${ID}-btn menu_button" id="${ID}-clean" title="보관 데이터 정리"><i class="fa-solid fa-broom"></i></button>
         <button class="${ID}-btn menu_button" id="${ID}-close1">✕</button>
       </div>
-      <input id="${ID}-search" class="text_pole" type="search" placeholder="토글 이름/내용 검색">
+      <div class="${ID}-row nowrap">
+        <input id="${ID}-search" class="text_pole" type="search" placeholder="토글 이름/내용 검색">
+        <button class="${ID}-btn menu_button" id="${ID}-order" title="토글 순서 바꾸기"><i class="fa-solid fa-arrow-down-up-across-line"></i> 순서</button>
+      </div>
       <div class="${ID}-row" style="gap:4px">
         <button class="${ID}-btn menu_button sm" data-filter="all">전체</button>
         <button class="${ID}-btn menu_button sm" data-filter="on">켜진 것</button>
@@ -39,6 +42,11 @@
         <button class="${ID}-btn menu_button sm" id="${ID}-newtog" title="이 프리셋에 새 토글 추가">＋ 토글</button>
         <button class="${ID}-btn menu_button sm" id="${ID}-newpre" title="실리의 Default에서 새 프리셋 만들기">＋ 프리셋</button>
         </span>
+      </div>
+      <div class="${ID}-row nowrap" id="${ID}-ordbar">
+        <div class="${ID}-label" style="flex:1;margin:0">오른쪽 손잡이를 끌어서 순서를 바꾸세요</div>
+        <button class="${ID}-btn menu_button" id="${ID}-ordno">취소</button>
+        <button class="${ID}-btn menu_button" id="${ID}-ordok">저장</button>
       </div>
       <div id="${ID}-list"></div>
     </div>
@@ -76,7 +84,10 @@
         </div>
       </div>
       <div id="${ID}-dbody">
-        <div id="${ID}-title"></div>
+        <div class="${ID}-row nowrap">
+          <div id="${ID}-title" style="flex:1;min-width:0"></div>
+          <button class="${ID}-btn menu_button sm ${ID}-tonly" id="${ID}-tset" title="이름, 역할, 자리 바꾸기와 지우기"><i class="fa-solid fa-sliders"></i> 설정</button>
+        </div>
         <div>
           <div class="${ID}-lhead"><div class="${ID}-label" id="${ID}-olabel"></div><div class="${ID}-label ${ID}-cnt" id="${ID}-ocnt" style="flex:0 0 auto;text-align:right"></div></div>
           <div class="${ID}-wrap">

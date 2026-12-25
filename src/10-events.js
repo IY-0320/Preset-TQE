@@ -24,6 +24,10 @@
   panel.querySelectorAll('[data-filter]').forEach((b) => {
     b.onclick = () => { opt.filter = b.dataset.filter; saveOpt(); renderList(); };
   });
+  $('order').onclick = orderStart;
+  $('ordno').onclick = orderCancel;
+  $('ordok').onclick = orderSave;
+  $('tset').onclick = () => { if (current && !isScratch(current)) openToggleSet(current); };
   $('newtog').onclick = openNewToggle;
   $('newpre').onclick = openNewPreset;
   $('back').onclick = backToList;

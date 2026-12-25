@@ -257,6 +257,19 @@ dialog.tqe-news::backdrop{background:#0000008c}
 .tqe-make .text_pole{width:100%;margin:2px 0 0!important;font-size:14px!important;height:auto!important;padding:6px}
 .tqe-make .tqe-chk{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;padding:4px 0}
 .tqe-make .tqe-chk input{margin:0;flex:0 0 auto}
+
+/* 토글 설정 / 순서 바꾸기 */
+.tqe-row.nowrap>#tqe-search{flex:1 1 0;min-width:0;width:auto}
+.tqe-more{flex:0 0 auto;font-size:16px;opacity:.55;width:38px;text-align:center;padding:10px 0;margin:-6px -10px}
+#tqe-ordbar{display:none}
+.ordering #tqe-ordbar{display:flex}
+.ordering #tqe-listview>.tqe-row:not(#tqe-ordbar){display:none}
+.ordering .tqe-item{cursor:default;user-select:none;-webkit-user-select:none}
+.ordering .tqe-item.off .tqe-name{opacity:.55}
+.tqe-item.drag{outline:2px solid var(--SmartThemeQuoteColor,#4caf50);outline-offset:-2px}
+.tqe-grip{flex:0 0 auto;font-size:18px;opacity:.6;padding:12px 14px;margin:-10px -12px -10px 0;cursor:grab;touch-action:none!important}
+/* 옆줄을 옮길 때 브라우저가 스크롤을 맞추면 위로 끌 때 맨 위까지 밀려 올라감 */
+.ordering #tqe-list{overflow-anchor:none}
 `;
 
   /* ===== src/01-start.js ===== */
@@ -520,7 +533,10 @@ dialog.tqe-news::backdrop{background:#0000008c}
         <button class="${ID}-btn menu_button" id="${ID}-clean" title="보관 데이터 정리"><i class="fa-solid fa-broom"></i></button>
         <button class="${ID}-btn menu_button" id="${ID}-close1">✕</button>
       </div>
-      <input id="${ID}-search" class="text_pole" type="search" placeholder="토글 이름/내용 검색">
+      <div class="${ID}-row nowrap">
+        <input id="${ID}-search" class="text_pole" type="search" placeholder="토글 이름/내용 검색">
+        <button class="${ID}-btn menu_button" id="${ID}-order" title="토글 순서 바꾸기"><i class="fa-solid fa-arrow-down-up-across-line"></i> 순서</button>
+      </div>
       <div class="${ID}-row" style="gap:4px">
         <button class="${ID}-btn menu_button sm" data-filter="all">전체</button>
         <button class="${ID}-btn menu_button sm" data-filter="on">켜진 것</button>
@@ -529,6 +545,11 @@ dialog.tqe-news::backdrop{background:#0000008c}
         <button class="${ID}-btn menu_button sm" id="${ID}-newtog" title="이 프리셋에 새 토글 추가">＋ 토글</button>
         <button class="${ID}-btn menu_button sm" id="${ID}-newpre" title="실리의 Default에서 새 프리셋 만들기">＋ 프리셋</button>
         </span>
+      </div>
+      <div class="${ID}-row nowrap" id="${ID}-ordbar">
+        <div class="${ID}-label" style="flex:1;margin:0">오른쪽 손잡이를 끌어서 순서를 바꾸세요</div>
+        <button class="${ID}-btn menu_button" id="${ID}-ordno">취소</button>
+        <button class="${ID}-btn menu_button" id="${ID}-ordok">저장</button>
       </div>
       <div id="${ID}-list"></div>
     </div>
@@ -566,7 +587,10 @@ dialog.tqe-news::backdrop{background:#0000008c}
         </div>
       </div>
       <div id="${ID}-dbody">
-        <div id="${ID}-title"></div>
+        <div class="${ID}-row nowrap">
+          <div id="${ID}-title" style="flex:1;min-width:0"></div>
+          <button class="${ID}-btn menu_button sm ${ID}-tonly" id="${ID}-tset" title="이름, 역할, 자리 바꾸기와 지우기"><i class="fa-solid fa-sliders"></i> 설정</button>
+        </div>
         <div>
           <div class="${ID}-lhead"><div class="${ID}-label" id="${ID}-olabel"></div><div class="${ID}-label ${ID}-cnt" id="${ID}-ocnt" style="flex:0 0 auto;text-align:right"></div></div>
           <div class="${ID}-wrap">
@@ -1281,6 +1305,7 @@ dialog.tqe-news::backdrop{background:#0000008c}
   }
 
   function renderList() {
+    if (renderOrder()) return; // 순서 바꾸는 중
     renderFilters();
     const list = $('list');
     list.innerHTML = '';
@@ -1306,11 +1331,12 @@ dialog.tqe-news::backdrop{background:#0000008c}
       el.className = `${ID}-item` + (p.enabled ? ' en' : '') + (marker ? ' marker' : '');
       const badge = marker ? `<span class="${ID}-badge">자리 표시</span>` : un ? `<span class="${ID}-badge">미사용</span>` : '';
       const sw = un ? '' : `<i class="${ID}-sw fa-solid ${p.enabled ? 'fa-toggle-on' : 'fa-toggle-off'}"></i>`;
-      el.innerHTML = `<span class="${ID}-name">${esc(p.name || p.id || `(이름 없음 ${idx})`)}${draft ? `<span class="${ID}-draft"> · 수정 중</span>` : ''}</span>${badge}${sw}`;
+      el.innerHTML = `<span class="${ID}-name">${esc(p.name || p.id || `(이름 없음 ${idx})`)}${draft ? `<span class="${ID}-draft"> · 수정 중</span>` : ''}</span>${badge}<i class="${ID}-more fa-solid fa-ellipsis-vertical" title="토글 설정"></i>${sw}`;
       el.onclick = () => {
         if (marker) { toast('info', '채팅 기록·월드인포 같은 자리 표시 토글이라 내용이 없어요'); return; }
         openDetail(p);
       };
+      el.querySelector(`.${ID}-more`).addEventListener('click', (e) => { e.stopPropagation(); openToggleSet(p); });
       el.querySelector(`.${ID}-sw`)?.addEventListener('click', (e) => { e.stopPropagation(); toggleEnabled(p, el); });
       list.appendChild(el);
     });
@@ -1932,7 +1958,8 @@ dialog.tqe-news::backdrop{background:#0000008c}
   const newId = () => 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (P.crypto.getRandomValues(new Uint8Array(1))[0] & 15).toString(16));
 
   // 만들기 창. make(body, alive)가 false를 돌려주면 창을 그대로 둠. alive(): 만드는 동안 창을 닫지 않았는지
-  function openMake(title, html, make) {
+  // more: 왼쪽에 더 넣을 버튼
+  function openMake(title, html, make, { label = '만들기', fail = '만들지 못했어요', focus = true, more = [] } = {}) {
     const body = D.createElement('div');
     body.className = `${ID}-mlist ${ID}-make`;
     body.innerHTML = html;
@@ -1943,36 +1970,66 @@ dialog.tqe-news::backdrop{background:#0000008c}
       busy = true;
       btn.disabled = true;
       try { if (await make(body, alive) !== false && alive()) closeModal(); } catch (e) {
-        console.error('[pdiff] 만들기 실패', e);
-        toast('error', `만들지 못했어요. ${e.message}`);
+        console.error(`[pdiff] ${title}`, e);
+        toast('error', `${fail}. ${e.message}`);
       }
       busy = false;
       btn.disabled = false;
     };
-    openModal(title, body, [{ label: '취소', onClick: closeModal }, { label: '만들기', main: true, onClick: go }]);
+    openModal(title, body, [...more, { label: '취소', main: !focus, onClick: closeModal }, { label, main: focus, onClick: go }]);
     const btn = $('mfoot').lastElementChild;
     const name = body.querySelector('[data-k="name"]');
-    name.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go(); } };
-    name.focus({ preventScroll: true });
+    if (name) name.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go(); } };
+    if (focus) name.focus({ preventScroll: true });
     return body;
   }
   const OLD_ST = '실리의 프리셋을 직접 고칠 수 없는 버전이에요. 실리를 업데이트해 주세요';
   const field = (label, inner) => `<label><span class="${ID}-label">${label}</span>${inner}</label>`;
 
-  // after: 이 토글 앞에 있던 id들. 뒤에서부터 찾아서 처음 있는 것 바로 아래에 (파일과 지금 쓰는 설정의 목록이 다를 수 있음)
-  const addPrompt = (name, prompt, after) => inLine(async () => {
-    const add = (raw) => {
-      if (raw.prompts.some((x) => x && x.identifier === prompt.identifier)) return;
-      const order = rawOrder(raw);
-      if (!order) throw new Error('토글 순서가 없는 예전 프리셋이에요. 실리에서 고르고 저장한 뒤 다시 해 주세요');
-      const at = [...after].reverse().map((id) => order.findIndex((x) => x.identifier === id)).find((i) => i >= 0) ?? -1;
-      order.splice(at + 1, 0, { identifier: prompt.identifier, enabled: prompt.enabled });
-      raw.prompts.push({ ...prompt, injection_trigger: [] });
-    };
-    if (name !== 'in_use') await editRaw(name, add);
-    if (name === 'in_use' || name === loadedName()) await editRaw('in_use', add);
-    return name !== 'in_use';
+  // 원본에서 순서 목록 꺼내기
+  function needOrder(raw) {
+    const order = rawOrder(raw);
+    if (!order) throw new Error('토글 순서가 없는 예전 프리셋이에요. 실리에서 고르고 저장한 뒤 다시 해 주세요');
+    return order;
+  }
+  // after: 이 토글 앞에 있을 id들. 뒤에서부터 찾아서 처음 있는 것 바로 아래에 (파일과 지금 쓰는 설정의 목록이 다를 수 있음)
+  function putAfter(order, entry, after) {
+    const at = [...after].reverse().map((id) => order.findIndex((x) => x.identifier === id)).find((i) => i >= 0) ?? -1;
+    order.splice(at + 1, 0, entry);
+  }
+  // 파일과, 지금 쓰는 프리셋이면 'in_use'에도 같은 변경을 쓰기. id가 있으면 그 토글이 있는 쪽에만
+  // 반환: 프리셋 파일에도 썼으면 true
+  const writeBoth = (name, id, change) => inLine(async () => {
+    const has = (n) => !!rawPreset(n) && (id === null || rawPreset(n).prompts.some((x) => x && x.identifier === id));
+    const live = () => name === 'in_use' || name === loadedName();
+    const was = live(), inFile = name !== 'in_use' && has(name);
+    if (!inFile && !(was && has('in_use'))) throw new Error('프리셋에서 해당 토글을 찾지 못했어요');
+    if (inFile) await editRaw(name, change);
+    if (live() && has('in_use')) {
+      try { await editRaw('in_use', change); } catch (e) { if (was) throw e; console.warn('[pdiff] 지금 쓰는 설정에는 쓰지 못함', e); }
+    }
+    return inFile;
   });
+  const addPrompt = (name, prompt, after) => writeBoth(name, null, (raw) => {
+    if (raw.prompts.some((x) => x && x.identifier === prompt.identifier)) return;
+    putAfter(needOrder(raw), { identifier: prompt.identifier, enabled: prompt.enabled }, after);
+    raw.prompts.push({ ...prompt, injection_trigger: [] });
+  });
+
+  // 새 토글과 토글 설정에서 같이 쓰는 칸
+  const promptLabel = (p) => esc(p.name || p.id || '(이름 없음)');
+  const NAME_FIELD = field('이름', '<input class="text_pole" data-k="name" maxlength="200" placeholder="예: 문체 지침">');
+  const ROLE_FIELD = field('역할', '<select class="text_pole" data-k="role"><option value="system">시스템</option><option value="user">사용자</option><option value="assistant">AI</option></select>');
+  const atField = (list, first = '', end = '') => field('목록에서 넣을 자리', `<select class="text_pole" data-k="at">${first}<option value="0">맨 위</option>${list.map((p, i) => `<option value="${i + 1}">${promptLabel(p)} 아래</option>`).join('')}${end}</select>`);
+  const POS_FIELD = field('보내는 방식', '<select class="text_pole" data-k="pos"><option value="0">목록 순서대로</option><option value="1">채팅 사이에 넣기 (깊이 지정)</option></select>')
+    + `<div data-k="deep" hidden>${field('깊이 · 0이면 마지막 메시지 바로 뒤예요', '<input class="text_pole" data-k="depth" type="number" min="0" step="1" value="4">')}</div>`;
+  const keyIn = (b) => (k) => b.querySelector(`[data-k="${k}"]`);
+  const depthOf = (v) => Math.max(0, Math.floor(Number(v('depth').value) || 0));
+  function wirePos(v) {
+    const show = () => { v('deep').hidden = v('pos').value !== '1'; };
+    v('pos').onchange = show;
+    show();
+  }
 
   async function openNewToggle() {
     const name = presetName;
@@ -1981,19 +2038,15 @@ dialog.tqe-news::backdrop{background:#0000008c}
     const id = newId(); // 실패해서 다시 눌러도 같은 토글
     const used = prompts.filter((p) => !unused.has(p));
     const chat = used.findIndex((p) => p.id === 'chatHistory');
-    const body = openMake('새 토글', field('이름', '<input class="text_pole" data-k="name" maxlength="200" placeholder="예: 문체 지침">')
-      + field('역할', '<select class="text_pole" data-k="role"><option value="system">시스템</option><option value="user">사용자</option><option value="assistant">AI</option></select>')
-      + field('목록에서 넣을 자리', `<select class="text_pole" data-k="at"><option value="0">맨 위</option>${used.map((p, i) => `<option value="${i + 1}">${esc(p.name || p.id || '(이름 없음)')} 아래</option>`).join('')}</select>`)
-      + field('보내는 방식', '<select class="text_pole" data-k="pos"><option value="relative">목록 순서대로</option><option value="in_chat">채팅 사이에 넣기 (깊이 지정)</option></select>')
-      + `<div data-k="deep" hidden>${field('깊이 · 0이면 마지막 메시지 바로 뒤예요', '<input class="text_pole" data-k="depth" type="number" min="0" step="1" value="4">')}</div>`
+    const body = openMake('새 토글', NAME_FIELD + ROLE_FIELD + atField(used) + POS_FIELD
       + `<label class="${ID}-chk"><input type="checkbox" data-k="on" checked> 켠 상태로 만들기</label>`, async (b, alive) => {
-      const v = (k) => b.querySelector(`[data-k="${k}"]`);
+      const v = keyIn(b);
       const label = v('name').value.trim();
       if (!label) { toast('warning', '이름을 적어 주세요'); v('name').focus(); return false; }
-      const deep = v('pos').value === 'in_chat';
+      const deep = v('pos').value === '1';
       const prompt = {
         identifier: id, name: label, system_prompt: false, marker: false, enabled: v('on').checked, role: v('role').value, content: '',
-        injection_position: deep ? 1 : 0, injection_depth: deep ? Math.max(0, Math.floor(Number(v('depth').value) || 0)) : 4, injection_order: 100, forbid_overrides: false,
+        injection_position: deep ? 1 : 0, injection_depth: deep ? depthOf(v) : 4, injection_order: 100, forbid_overrides: false,
       };
       const inFile = await addPrompt(name, prompt, used.slice(0, Number(v('at').value)).map((p) => p.id));
       toast(inFile ? 'success' : 'info', inFile ? `'${label}' 토글을 만들었어요` : LIVE_ONLY);
@@ -2004,8 +2057,8 @@ dialog.tqe-news::backdrop{background:#0000008c}
       return true;
     });
     // 채팅 기록 바로 위. 없으면 맨 아래
-    body.querySelector('[data-k="at"]').value = String(chat < 0 ? used.length : chat);
-    body.querySelector('[data-k="pos"]').onchange = (e) => { body.querySelector('[data-k="deep"]').hidden = e.target.value !== 'in_chat'; };
+    keyIn(body)('at').value = String(chat < 0 ? used.length : chat);
+    wirePos(keyIn(body));
   }
 
   // 새 프리셋의 내용: 프롬프트는 실리에 들어 있는 처음 상태의 Default (사용자가 자기 Default를 고쳤거나 지웠어도 원본이 옴),
@@ -2097,6 +2150,220 @@ dialog.tqe-news::backdrop{background:#0000008c}
       return true;
     });
   }
+
+  /* ===== src/08-order.js ===== */
+  /* ---------- 토글 설정 (이름·역할·자리·지우기) ---------- */
+  // 실리에 원래 있는 토글: 실리도 지우거나 빼지 못하게 함 (끄기와 옮기기는 됨)
+  const isBuiltin = (p) => isMarker(p) || ['main', 'nsfw', 'jailbreak', 'enhanceDefinitions'].includes(p.id);
+
+  // 고친 뒤 목록과, 열어 둔 토글의 이름을 새로
+  async function reloadAfterEdit(name) {
+    if (presetName !== name) return;
+    const st = $('list').scrollTop;
+    await loadPresetPrompts();
+    $('list').scrollTop = st;
+    const now = current && !isScratch(current) && prompts.find((x) => samePrompt(x, current));
+    if (now) { current.name = now.name; current.role = now.role; current.enabled = now.enabled; renderTitle(); }
+  }
+
+  function openToggleSet(p) {
+    const name = presetName, raw = rawPreset(name === loadedName() ? 'in_use' : name);
+    if (!raw) { toast('warning', OLD_ST); return; }
+    const o = raw.prompts.find((x) => x && x.identifier === p.id);
+    if (!o) { toast('warning', '이 토글을 프리셋에서 찾지 못했어요. 새로고침해 주세요'); return; }
+    if (raw.prompts.filter((x) => x && x.identifier === p.id).length > 1) { toast('warning', '같은 id를 쓰는 토글이 둘 이상이라 구분할 수 없어요. 실리에서 고쳐 주세요'); return; }
+    const marker = isMarker(p), un = [...unused].some((x) => samePrompt(x, p)), fixed = isBuiltin(p);
+    const others = prompts.filter((x) => !unused.has(x) && !samePrompt(x, p));
+    const at = atField(others, `<option value="">${un ? '넣지 않음 (미사용)' : '지금 자리 그대로'}</option>`, un || fixed ? '' : '<option value="out">목록에서 빼기 (미사용)</option>');
+    const html = marker ? `<div>${promptLabel(p)}</div><div class="${ID}-label">자리 표시 토글이라 자리만 바꿀 수 있어요.</div>${at}` : NAME_FIELD + ROLE_FIELD + at + POS_FIELD;
+    const body = openMake('토글 설정', html, async (b) => {
+      const w = keyIn(b), ch = {};
+      if (!marker) {
+        const label = w('name').value.trim();
+        if (!label) { toast('warning', '이름을 적어 주세요'); w('name').focus(); return false; }
+        if (label !== (o.name || '').trim()) ch.name = label;
+        // 역할이 없는 토글은 채팅 사이에 넣으면 실리가 빼고 보내서, 보이는 역할을 적어 주기
+        if (w('role').value !== was.role || (!o.role && w('pos').value === '1')) ch.role = w('role').value;
+        if (w('pos').value !== was.pos) ch.injection_position = Number(w('pos').value);
+        if (w('pos').value === '1' && (was.pos !== '1' || depthOf(w) !== Number(was.depth))) ch.injection_depth = depthOf(w);
+      }
+      const to = w('at').value;
+      if (!to && !Object.keys(ch).length) return true;
+      const after = others.slice(0, Number(to) || 0).map((x) => x.id);
+      const inFile = await writeBoth(name, p.id, (r) => {
+        const order = to ? needOrder(r) : null;
+        Object.assign(r.prompts.find((x) => x && x.identifier === p.id), ch);
+        if (!order) return;
+        // 파일과 지금 쓰는 설정 중 한쪽 목록에만 있어도, 켜짐은 화면에 보이던 대로
+        let entry = null;
+        for (let i = order.length; i--;) if (order[i].identifier === p.id) [entry] = order.splice(i, 1);
+        if (!entry) entry = { identifier: p.id, enabled: !un && !!p.enabled };
+        if (un) entry.enabled = false;
+        if (to !== 'out') putAfter(order, entry, after);
+      });
+      toast(inFile ? 'success' : 'info', !inFile ? LIVE_ONLY : un && to ? '목록에 꺼진 상태로 넣었어요. 스위치로 켜 주세요' : '저장했어요');
+      await reloadAfterEdit(name);
+      return true;
+    }, { label: '저장', fail: '저장하지 못했어요', focus: false, more: fixed ? [] : [{ label: '지우기', onClick: () => openToggleDelete(name, p) }] });
+    if (marker) return;
+    const v = keyIn(body);
+    v('name').value = o.name || '';
+    v('role').value = ['user', 'assistant'].includes(o.role) ? o.role : 'system';
+    v('pos').value = o.injection_position === 1 ? '1' : '0';
+    v('depth').value = o.injection_depth ?? 4;
+    const was = { role: v('role').value, pos: v('pos').value, depth: v('depth').value };
+    wirePos(v);
+  }
+
+  async function openToggleDelete(name, p) {
+    const key = wsKeyOf(p), here = () => panel.dataset.view === 'detail' && current && !isScratch(current) && wsKeyOf(current) === key;
+    const draft = here() ? $('orig').value : hasDraft(p) ? await refDraft(key) : null;
+    if (presetName !== name) return;
+    const text = draft ?? norm(p.content);
+    openMake('이 토글을 지울까요?', `<div>'${promptLabel(p)}' 토글을 프리셋에서 지워요. 저장 이력과 ${esc(askName())}과의 대화도 함께 지워지고, 되돌릴 수 없어요.</div>
+      <div class="${ID}-box" style="max-height:35vh;overflow-y:auto">${esc(text) || '(빈 내용)'}</div>`, async () => {
+      const inFile = await writeBoth(name, p.id, (r) => {
+        r.prompts = r.prompts.filter((x) => !x || x.identifier !== p.id);
+        (r.prompt_order || []).forEach((x) => { if (Array.isArray(x.order)) x.order = x.order.filter((y) => y.identifier !== p.id); });
+      });
+      if (askJob?.key === key) { askJob.gone = true; askStop(); askJob = null; } // 받고 있던 답이 지운 대화를 다시 만들지 않게
+      if (here()) backToList();
+      if (ask.key === key) ask.msgs = [];
+      [LSK, VK, ASK_PFX, REF_PFX].forEach((k) => bigDel(k + key));
+      toast(inFile ? 'success' : 'info', inFile ? '토글을 지웠어요' : LIVE_ONLY);
+      await reloadAfterEdit(name);
+      return true;
+    }, { label: '지우기', fail: '지우지 못했어요', focus: false, more: [{ label: '내용 복사', onClick: async () => {
+      const ok = await copyText(text);
+      toast(ok ? 'success' : 'error', ok ? '복사했어요' : '복사하지 못했어요');
+    } }] });
+  }
+
+  /* ---------- 순서 바꾸기 ---------- */
+  let ord = null; // 순서 바꾸는 중: {name, ids, was}
+  let dragStop = null; // 끄는 중이면 끌기를 끝내는 함수
+  let calm = 0; // 이때까지는 위쪽 버튼을 무시. [저장]을 두 번 누르면 그 자리에 나타난 ✕가 눌림
+  function orderEnd() {
+    ord = null;
+    dragStop?.();
+    calm = Date.now() + 400;
+    panel.classList.remove('ordering');
+  }
+  function orderStart() {
+    const ids = [...new Set(prompts.filter((p) => !unused.has(p)).map((p) => p.id))];
+    if (ids.length < 2) { toast('info', '순서를 바꿀 토글이 없어요'); return; }
+    if (!rawPreset(presetName)) { toast('warning', OLD_ST); return; }
+    ord = { name: presetName, ids, was: ids.join('\n') };
+    panel.classList.add('ordering');
+    renderList();
+    $('list').scrollTop = 0;
+  }
+  function orderCancel() {
+    const quit = () => { closeModal(); orderEnd(); renderList(); };
+    if (ord.busy) return;
+    dragStop?.();
+    if (ord.ids.join('\n') === ord.was) { quit(); return; }
+    openModal('바꾼 순서를 버릴까요?', '<div>아직 저장하지 않았어요.</div>', [{ label: '계속 바꾸기', main: true, onClick: closeModal }, { label: '버리기', onClick: quit }]);
+  }
+  async function orderSave() {
+    const job = ord;
+    if (!job || job.busy) return;
+    dragStop?.();
+    if (job.ids.join('\n') === job.was) { orderCancel(); return; }
+    job.busy = true;
+    $('ordok').disabled = true;
+    try {
+      const rank = new Map(job.ids.map((id, i) => [id, i]));
+      // 목록에 없던 토글(그 사이 실리에서 만든 것 등)은 제자리에 두고, 나머지만 새 순서로 채우기
+      const inFile = await writeBoth(job.name, null, (raw) => {
+        const order = needOrder(raw), seen = new Set();
+        // 같은 토글이 두 번 적힌 프리셋은 하나만 남기기
+        for (let i = 0; i < order.length; i++) if (rank.has(order[i].identifier) && (seen.has(order[i].identifier) || !seen.add(order[i].identifier))) order.splice(i--, 1);
+        const known = order.filter((x) => rank.has(x.identifier)).sort((a, b) => rank.get(a.identifier) - rank.get(b.identifier));
+        order.forEach((x, i) => { if (rank.has(x.identifier)) order[i] = known.shift(); });
+      });
+      toast(inFile ? 'success' : 'info', inFile ? '순서를 저장했어요' : LIVE_ONLY);
+      if (ord === job) { orderEnd(); await reloadAfterEdit(job.name); }
+    } catch (e) {
+      console.error('[pdiff] 순서 저장 실패', e);
+      toast('error', `저장하지 못했어요. ${e.message}`);
+    }
+    job.busy = false;
+    $('ordok').disabled = false;
+  }
+
+  // 순서 바꾸는 중이면 손잡이가 있는 목록을 그리고 true
+  function renderOrder() {
+    if (ord && ord.name !== presetName) orderEnd(); // 프리셋이 없어짐
+    if (!ord) return false;
+    dragStop?.(); // 줄을 새로 그리면 끌기가 끝났다는 신호가 오지 않음
+    const used = prompts.filter((p) => !unused.has(p)), by = new Map(used.map((p) => [p.id, p]));
+    ord.ids = [...new Set([...ord.ids.filter((id) => by.has(id)), ...by.keys()])];
+    const list = $('list');
+    list.innerHTML = '';
+    ord.ids.forEach((id) => {
+      const p = by.get(id), el = D.createElement('div');
+      el.className = `${ID}-item` + (p.enabled ? '' : ' off');
+      el.dataset.id = id;
+      el.innerHTML = `<span class="${ID}-name">${promptLabel(p)}</span>${isMarker(p) ? `<span class="${ID}-badge">자리 표시</span>` : p.enabled ? '' : `<span class="${ID}-badge">꺼짐</span>`}`
+        + `<i class="${ID}-grip fa-solid fa-grip-lines" role="button" tabindex="0" title="끌어서 옮기기 (키보드는 ↑ ↓)"></i>`;
+      list.appendChild(el);
+    });
+    return true;
+  }
+  const orderRead = () => {
+    const ids = [...$('list').children].map((el) => el.dataset.id).filter(Boolean);
+    if (ord && ids.length) ord.ids = ids; // '불러오는 중…'일 때는 그대로
+  };
+  // 끄는 줄은 그대로 두고 옆줄을 옮김 (끄는 줄을 옮기면 브라우저가 끌기를 끊음)
+  function orderDrag(row, e) {
+    const list = $('list'), grip = e.target, id = e.pointerId;
+    const y0 = e.clientY;
+    let y = y0, raf = 0;
+    const mid = (el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+    const place = () => {
+      let n, moved = false;
+      while ((n = row.previousElementSibling) && y < mid(n)) { row.after(n); moved = true; }
+      while ((n = row.nextElementSibling) && y > mid(n)) { row.before(n); moved = true; }
+      if (moved) orderRead(); // 바로 기억. 끄는 중에 목록을 새로 그려도 옮긴 자리가 남게
+    };
+    const tick = () => { // 끝에 가까우면 목록을 밀기. 끝에 있는 손잡이를 누르기만 했을 때는 가만히
+      const r = list.getBoundingClientRect(), d = y < y0 - 8 && y < r.top + 40 ? y - r.top - 40 : y > y0 + 8 && y > r.bottom - 40 ? y - r.bottom + 40 : 0;
+      if (d) { list.scrollTop += Math.max(-14, Math.min(14, d / 3)); place(); }
+      raf = P.requestAnimationFrame(tick);
+    };
+    const move = (ev) => { if (ev.pointerId === id) { y = ev.clientY; place(); } };
+    const end = (ev) => {
+      if (ev && ev.pointerId !== id) return;
+      dragStop = null;
+      P.cancelAnimationFrame(raf);
+      row.classList.remove('drag');
+      grip.removeEventListener('pointermove', move);
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((n) => grip.removeEventListener(n, end));
+    };
+    e.preventDefault();
+    dragStop = () => end();
+    grip.setPointerCapture(id);
+    row.classList.add('drag');
+    grip.addEventListener('pointermove', move);
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((n) => grip.addEventListener(n, end));
+    raf = P.requestAnimationFrame(tick);
+  }
+  $('listview').addEventListener('click', (e) => { if (Date.now() < calm && !$('list').contains(e.target)) { e.preventDefault(); e.stopPropagation(); } }, true);
+  $('list').addEventListener('pointerdown', (e) => {
+    if (!ord || ord.busy || e.button || !e.target.classList.contains(`${ID}-grip`) || dragStop) return;
+    orderDrag(e.target.parentElement, e);
+  });
+  $('list').addEventListener('keydown', (e) => {
+    const up = e.key === 'ArrowUp';
+    if (!ord || ord.busy || !(up || e.key === 'ArrowDown') || !e.target.classList.contains(`${ID}-grip`)) return;
+    e.preventDefault();
+    const row = e.target.parentElement, n = up ? row.previousElementSibling : row.nextElementSibling;
+    if (!n) return;
+    if (up) row.after(n); else row.before(n);
+    row.scrollIntoView({ block: 'nearest' });
+    orderRead();
+  });
 
   /* ===== src/09-compare.js ===== */
   /* ---------- 비교 표시 / 부분 적용 / 이동 ---------- */
@@ -2389,6 +2656,10 @@ dialog.tqe-news::backdrop{background:#0000008c}
   panel.querySelectorAll('[data-filter]').forEach((b) => {
     b.onclick = () => { opt.filter = b.dataset.filter; saveOpt(); renderList(); };
   });
+  $('order').onclick = orderStart;
+  $('ordno').onclick = orderCancel;
+  $('ordok').onclick = orderSave;
+  $('tset').onclick = () => { if (current && !isScratch(current)) openToggleSet(current); };
   $('newtog').onclick = openNewToggle;
   $('newpre').onclick = openNewPreset;
   $('back').onclick = backToList;
@@ -3202,6 +3473,8 @@ ${$('orig').value}
     { version: '', date: '2026-12-25', added: [
       ['새 토글', '목록의 ＋ 토글에서 이름, 역할, 넣을 자리를 정해서 추가해요.'],
       ['새 프리셋', '목록의 ＋ 프리셋을 누르면 실리의 Default 프롬프트로 처음부터 짤 수 있어요.'],
+      ['토글 설정', '토글의 ⋮ 를 누르면 이름, 역할, 자리를 바꾸거나 지울 수 있어요.'],
+      ['순서 바꾸기', '순서 버튼을 누르고 손잡이를 끌어서 옮겨요.'],
       ['업데이트 내역', '확장 메뉴의 TQE 줄에서 이름 옆 버전을 누르면 바뀐 내용이 나와요.'],
       ['프롬쌤에게 월드인포 연결', '🌐에서 고른 월드인포를 모든 토글에서 알고 답해요. 캐릭터 카드에 연결하는 것과 같아요.'],
       ['함께 볼 토글 · 월드인포', '프롬쌤에게 함께 보여줄 토글과 월드인포 항목을 골라서 물어볼 수 있어요.'],
@@ -3755,6 +4028,7 @@ ${$('orig').value}
       else if (askOpen()) askClose();
       else if (fState.open) findClose();
       else if (detail) backToList();
+      else if (ord) orderCancel();
       else closePanel();
       return;
     }
