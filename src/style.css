@@ -203,3 +203,20 @@ mark.act[data-l]::after{background:#3c78f0}
 .pdiff-item.pdiff-pick{padding:8px 10px;flex:0 0 auto;user-select:none;-webkit-user-select:none}
 .pdiff-pick>i{flex:0 0 auto;font-size:18px;width:18px;opacity:.35}
 .pdiff-pick.sel>i{opacity:1;color:var(--SmartThemeQuoteColor,#4caf50)}
+/* 확장 칸의 TQE 줄: 이름 옆 버전(누르면 업데이트 내역) */
+#pdiff-strip{--pd-vfg:var(--SmartThemeBodyColor,#e7e7e7)}
+#pdiff-strip .inline-drawer-header>b{display:inline-flex;align-items:baseline;gap:8px}
+#pdiff-strip .pdiff-ver{box-sizing:border-box;appearance:none;position:relative;display:inline-flex;align-items:center;align-self:center;gap:4px;margin:-4px 0;padding:1px 7px;border:1px solid color-mix(in srgb,var(--pd-vfg) 14%,transparent);border-radius:999px;background:transparent;color:color-mix(in srgb,var(--pd-vfg) 66%,transparent);font-family:inherit;font-size:10.5px;font-weight:500;line-height:1.5;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .15s,color .15s}
+#pdiff-strip .pdiff-ver>.pdiff-vgo{box-sizing:border-box;flex:none;width:5px;height:5px;margin:0 1px 0 0;border:solid currentColor;border-width:1.3px 1.3px 0 0;opacity:.7;transform:rotate(45deg)}
+#pdiff-strip .pdiff-ver:is(:hover,:active,:focus-visible){background:color-mix(in srgb,var(--pd-vfg) 6%,transparent);color:var(--pd-vfg)}
+#pdiff-strip .pdiff-stripin{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:4px 0}
+#pdiff-strip .pdiff-stripin p{margin:0;font-size:.9em;opacity:.75;word-break:keep-all}
+#pdiff-strip .menu_button{display:flex;align-items:center;gap:7px;width:auto;min-height:36px;margin:0;padding:6px 12px;white-space:normal}
+.pdiff-news{text-align:left;word-break:keep-all;overflow-wrap:anywhere}
+.pdiff-news h3{margin:0 0 12px;font-size:1.1em}
+.pdiff-news section+section{margin-top:14px;padding-top:14px;border-top:1px solid color-mix(in srgb,currentColor 20%,transparent)}
+.pdiff-news h4{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:1em}
+.pdiff-news h4 span{padding:1px 7px;border:1px solid currentColor;border-radius:3px;font-size:.7em;font-weight:normal}
+.pdiff-news h4 small{margin-left:auto;font-weight:normal;opacity:.65}
+.pdiff-news ul{margin:0;padding-left:1.2em}
+.pdiff-news li{margin:4px 0;line-height:1.5}

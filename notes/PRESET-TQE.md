@@ -11,7 +11,7 @@
 - **사용자 규칙 (꼭 지킬 것)**
   - 작업 브랜치에 올린 뒤 **`main`에도 올립니다**(사용자 요청).
   - 확장은 실리가 `main`에서 받아 갑니다. `main`에 올려야 업데이트됩니다(실리는 버전 번호가 아니라 커밋을 비교합니다).
-  - **`manifest.json`의 `version`은 사용자가 시킬 때만 올립니다**(2026-12-25 사용자 요청). 그 전까지 바뀐 내용은 `CHANGELOG.md`의 '다음 버전'에 모아 둡니다.
+  - **`manifest.json`의 `version`은 사용자가 시킬 때만 올립니다**(2026-12-25 사용자 요청). 그 전까지 바뀐 내용은 `CHANGELOG.md`의 '다음 버전'과 `src/12-news.js`의 맨 위 칸(`version: ''`)에 모아 둡니다. 버전을 올릴 때는 `manifest.json`, `CHANGELOG.md`, `src/12-news.js`를 같이 고칩니다(맨 위 칸의 `version`에 새 번호).
   - 사용자는 주로 **휴대폰**(좁은 화면, 큰 테마 버튼, 터치)을 씁니다.
   - 스크립트 안의 안내 문구·알림은 **해요체**. README처럼 사용자가 다른 곳에 붙여 넣는 문서는 **합니다체**, **표 금지**(휴대폰에서 잘림).
   - 결과 화면 캡처(Playwright, 가로 420px)와 짧은 "무엇이 왜 바뀌었는지" 요약을 좋아합니다.
@@ -28,20 +28,20 @@
 ## 1. 파일
 
 - `src/NN-이름.js`, `src/style.css`: 원본. 번호 순서대로 **한 함수 안에** 합쳐지므로 import 없이 서로의 변수와 함수를 씁니다. 순서가 중요합니다(위에서 만든 것을 아래에서 씀).
-  - 01 시작·Tavern Helper 찾기, 02 보관, 03 패널 모양, 04 비교 계산, 05 테마·프리셋 읽기/쓰기, 06 작업환경·되돌리기·이력, 07 팝업·정리, 08 저장·화면 전환·파일, 09 비교 표시, 10 이벤트, 11 찾기, 12 AI 선생님(`12-ask`)과 함께 볼 것 고르기(`12-refs`), 13 끝
+  - 01 시작·Tavern Helper 찾기, 02 보관, 03 패널 모양, 04 비교 계산, 05 테마·프리셋 읽기/쓰기, 06 작업환경·되돌리기·이력, 07 팝업·정리, 08 저장·화면 전환·파일, 09 비교 표시, 10 이벤트, 11 찾기, 12 AI 선생님(`12-ask`)과 함께 볼 것 고르기(`12-refs`), 확장 칸의 TQE 줄과 업데이트 내역(`12-news`), 13 끝
 - `tools/build.js`: 합쳐서 두 가지를 만듭니다. **둘 다 만들어지는 파일**이라 직접 고치지 않습니다.
   - `index.js`: 확장. 화면 요소 이름이 `tqe-`로 시작합니다. `IS_EXT = true`, `P = window`.
   - `프리셋_토글_비교.json`: 예전 스크립트. `pdiff-`로 시작합니다. `P = window.parent`. 스크립트 `id`는 고정.
   - 보관 이름(`pdiff:…`)은 둘이 같습니다. 바꾸면 사용자의 초안과 이력이 끊깁니다.
 - `manifest.json`: 확장 정보. `version`은 화면(🧹 정리 창)에도 나옵니다.
-- `tests/run.js`: Playwright 테스트. `node tests/run.js`는 확장, `--script`는 스크립트로 돌립니다. 둘 다 `0 failed`여야 합니다. `node tests/run.js "two tabs"`처럼 장면 이름 일부만 적으면 그것만 돕니다. `tests/regressions.js`는 고친 문제별 재현 장면입니다(`run.js`가 부름). `tests/ask.js`는 AI 선생님 장면입니다.
+- `tests/run.js`: Playwright 테스트. `node tests/run.js`는 확장, `--script`는 스크립트로 돌립니다. 둘 다 `0 failed`여야 합니다. `node tests/run.js "two tabs"`처럼 장면 이름 일부만 적으면 그것만 돕니다. `tests/regressions.js`는 고친 문제별 재현 장면입니다(`run.js`가 부름). `tests/ask.js`는 AI 선생님, `tests/news.js`는 업데이트 내역 장면입니다.
 - `README.md`: 사용자용 기능 안내. `CHANGELOG.md`: 바뀐 내용 기록.
 
 ## 2. 고칠 때 순서
 
 1. `src/`를 고칩니다.
 2. `node tests/run.js`와 `node tests/run.js --script`. 새 동작은 장면을 추가합니다.
-3. 사용자에게 나가는 변경이면 `manifest.json`의 `version`을 올립니다.
+3. 사용자에게 보이는 변경이면 `src/12-news.js` 맨 위 칸에 쉬운 말로 한 줄 적습니다. `version`은 사용자가 시킬 때만 올립니다.
 4. `node tools/build.js` (`--check`로 최신인지 확인)
 5. 동작이 바뀌면 `README.md`와 `CHANGELOG.md`를 고칩니다.
 6. 커밋하고 작업 브랜치와 `main`에 올립니다.
@@ -50,6 +50,7 @@
 
 ## 3. 구조
 
+- **확장 칸의 TQE 줄**(`12-news.js`, 확장에서만): 2026-12-25 사용자 요청으로 씬북+(`src/addon/whats-new.mjs`)와 STATUS.exe(`panel.js`, `core/changes.js`)의 버전 버튼을 따라 만들었습니다. 이름 옆 버전을 누르면 업데이트 내역 창이 나옵니다. 테마 CSS가 버튼을 줄 전체로 늘려 어디를 눌러도 내역만 뜨던 문제가 씬북+에서 있었으므로, 누른 자리(`onVersion`)로 확인하고 제목 줄에는 `<i>` 아이콘을 넣지 않습니다.
 - **스타일**: 모든 선택자는 `ID`로 시작합니다(`style.css`에는 `pdiff-`로 적고, 확장을 만들 때 `tqe-`로 바뀜). 테마 색은 실리 CSS 변수에서 가져오고, `applyTheme()`가 버튼·프롬프트 관리자 색을 복사합니다.
 - **보관**:
   - `opt`(unit / ignoreWs / filter / fold)는 localStorage `pdiff:opt`.

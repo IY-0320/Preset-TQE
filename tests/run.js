@@ -444,6 +444,7 @@ async function runAll() {
 
   require('./regressions.js')({ scenario, check, openPage, browser });
   require('./ask.js')({ scenario, check, openPage, browser });
+  require('./news.js')({ scenario, check, openPage, browser, ext: EXT });
 
   await runAll();
   await browser.close();

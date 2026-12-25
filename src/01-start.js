@@ -21,6 +21,7 @@
   try { P[CLEANUP]?.(); } catch (e) { /* 무시 */ }
   D.getElementById(`${ID}-fab`)?.remove();
   D.getElementById(`${ID}-panel`)?.remove();
+  D.getElementById(`${ID}-strip`)?.remove();
   D.getElementById(`${ID}-style`)?.remove();
 
   const style = D.createElement('style');

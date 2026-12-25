@@ -210,6 +210,23 @@ mark.act[data-l]::after{background:#3c78f0}
 .tqe-item.tqe-pick{padding:8px 10px;flex:0 0 auto;user-select:none;-webkit-user-select:none}
 .tqe-pick>i{flex:0 0 auto;font-size:18px;width:18px;opacity:.35}
 .tqe-pick.sel>i{opacity:1;color:var(--SmartThemeQuoteColor,#4caf50)}
+/* 확장 칸의 TQE 줄: 이름 옆 버전(누르면 업데이트 내역) */
+#tqe-strip{--pd-vfg:var(--SmartThemeBodyColor,#e7e7e7)}
+#tqe-strip .inline-drawer-header>b{display:inline-flex;align-items:baseline;gap:8px}
+#tqe-strip .tqe-ver{box-sizing:border-box;appearance:none;position:relative;display:inline-flex;align-items:center;align-self:center;gap:4px;margin:-4px 0;padding:1px 7px;border:1px solid color-mix(in srgb,var(--pd-vfg) 14%,transparent);border-radius:999px;background:transparent;color:color-mix(in srgb,var(--pd-vfg) 66%,transparent);font-family:inherit;font-size:10.5px;font-weight:500;line-height:1.5;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .15s,color .15s}
+#tqe-strip .tqe-ver>.tqe-vgo{box-sizing:border-box;flex:none;width:5px;height:5px;margin:0 1px 0 0;border:solid currentColor;border-width:1.3px 1.3px 0 0;opacity:.7;transform:rotate(45deg)}
+#tqe-strip .tqe-ver:is(:hover,:active,:focus-visible){background:color-mix(in srgb,var(--pd-vfg) 6%,transparent);color:var(--pd-vfg)}
+#tqe-strip .tqe-stripin{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:4px 0}
+#tqe-strip .tqe-stripin p{margin:0;font-size:.9em;opacity:.75;word-break:keep-all}
+#tqe-strip .menu_button{display:flex;align-items:center;gap:7px;width:auto;min-height:36px;margin:0;padding:6px 12px;white-space:normal}
+.tqe-news{text-align:left;word-break:keep-all;overflow-wrap:anywhere}
+.tqe-news h3{margin:0 0 12px;font-size:1.1em}
+.tqe-news section+section{margin-top:14px;padding-top:14px;border-top:1px solid color-mix(in srgb,currentColor 20%,transparent)}
+.tqe-news h4{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:1em}
+.tqe-news h4 span{padding:1px 7px;border:1px solid currentColor;border-radius:3px;font-size:.7em;font-weight:normal}
+.tqe-news h4 small{margin-left:auto;font-weight:normal;opacity:.65}
+.tqe-news ul{margin:0;padding-left:1.2em}
+.tqe-news li{margin:4px 0;line-height:1.5}
 `;
 
   /* ===== src/01-start.js ===== */
@@ -236,6 +253,7 @@ mark.act[data-l]::after{background:#3c78f0}
   try { P[CLEANUP]?.(); } catch (e) { /* 무시 */ }
   D.getElementById(`${ID}-fab`)?.remove();
   D.getElementById(`${ID}-panel`)?.remove();
+  D.getElementById(`${ID}-strip`)?.remove();
   D.getElementById(`${ID}-style`)?.remove();
 
   const style = D.createElement('style');
@@ -2888,6 +2906,71 @@ ${$('orig').value}
     toast(ok ? 'success' : 'error', ok ? '복사했어요' : '복사하지 못했어요');
   });
 
+  /* ===== src/12-news.js ===== */
+  /* ---------- 확장 칸의 TQE 줄과 업데이트 내역 ---------- */
+  // 새것이 위. 쉬운 말(해요체)로 짧게. 버전을 올릴 때 맨 위 칸에 version을 적음 (manifest.json과 같은지 tests/news.js가 확인)
+  // version이 빈 칸: 버전 번호를 올리지 않고 먼저 내보낸 것. 맨 위에 하나만 둘 수 있음
+  const NEWS = [
+    { version: '', date: '2026-12-25', items: [
+      '확장 메뉴에 TQE 줄이 생겼어요. 이름 옆 버전을 누르면 이 업데이트 내역이 나와요.',
+      '프롬쌤에게 월드인포를 연결할 수 있어요(🌐). 캐릭터 카드에 연결하는 것처럼 모든 토글에서 알고 답해요.',
+      '프롬쌤에게 함께 보여줄 토글과 월드인포 항목을 골라서 물어볼 수 있어요.',
+    ] },
+    { version: '1.1.0', date: '2026-12-24', items: [
+      '프롬쌤에게 주는 안내문을 ⚙에서 직접 고칠 수 있어요.',
+      '프롬쌤이 setvar, getvar, if 같은 변수도 알고 봐요.',
+    ] },
+    { version: '1.0.0', date: '2026-12-24', items: [
+      'SillyTavern 확장으로 옮겼어요. 업데이트는 확장 관리에서 받아요.',
+      'AI에게 프롬프트를 물어보는 프롬쌤이 생겼어요. 받은 수정본은 비교 칸에 넣어서 원하는 곳만 적용해요.',
+      '다른 앱으로 넘어가거나 바로 새로고침해도 쓰던 내용이 남아요.',
+    ] },
+  ];
+
+  function openNews() {
+    const c = stCtx(), box = D.createElement('div');
+    box.className = `${ID}-news`;
+    box.innerHTML = `<h3>TQE 업데이트 내역</h3>${NEWS.map((v) => `<section>
+      <h4>${v.version ? `v${v.version}` : `v${VERSION} 이후`}${v.version === VERSION ? ' <span>지금 버전</span>' : ''}<small>${v.date}</small></h4>
+      <ul>${v.items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></section>`).join('')}`;
+    c.callGenericPopup(box, c.POPUP_TYPE.TEXT, '', { okButton: '닫기', allowVerticalScrolling: true });
+  }
+
+  // 제목 줄에서 버전 글자를 누른 것인지. 테마 CSS가 버튼을 줄 전체로 늘려 놓기도 해서, 눌린 요소가 아니라 글자가 보이는 자리로 확인
+  function onVersion(e, button) {
+    if (!e.detail && !e.clientX && !e.clientY) return button.contains(e.target); // 키보드
+    const text = D.createRange();
+    text.selectNodeContents(button.firstElementChild);
+    const r = text.getBoundingClientRect();
+    return e.clientX >= r.left - 16 && e.clientX <= r.right + 26 && e.clientY >= r.top - 13 && e.clientY <= r.bottom + 13;
+  }
+
+  // 스크립트로 쓸 때는 확장이 아니므로 만들지 않음
+  const strip = IS_EXT ? D.createElement('div') : null;
+  if (strip) {
+    strip.id = `${ID}-strip`;
+    // ›는 아이콘(<i>)이 아니라 CSS로 그림: 테마가 제목 줄의 아이콘을 왼쪽 끝으로 옮기기도 함
+    strip.innerHTML = `<div class="inline-drawer">
+      <div class="inline-drawer-toggle inline-drawer-header"><b>TQE<button type="button" class="${ID}-ver" title="업데이트 내역 보기" aria-label="${VERSION} · 업데이트 내역 보기"><span>${VERSION}</span><span class="${ID}-vgo" aria-hidden="true"></span></button></b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
+      <div class="inline-drawer-content"><div class="${ID}-stripin">
+        <p>프리셋 토글을 고치고 비교해요. 마법봉 메뉴의 [프리셋 비교]로도 열 수 있어요.</p>
+        <button type="button" class="menu_button" data-a="open"><i class="fa-solid fa-code-compare"></i> 프리셋 비교 열기</button>
+      </div></div></div>`;
+    const ver = strip.querySelector(`.${ID}-ver`);
+    strip.addEventListener('click', (e) => {
+      if (e.target.closest('.inline-drawer-header')) {
+        if (!onVersion(e, ver)) return;
+        e.stopPropagation(); // 줄이 펴지거나 접히지 않게
+        openNews();
+      } else if (e.target.closest('[data-a="open"]')) {
+        D.activeElement?.blur(); // 포커스가 이 버튼에 남으면 패널을 연 채로 누른 키가 실리 단축키로 이어짐
+        fab.click();
+      }
+    });
+    ver.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
+    (D.getElementById('extensions_settings2') || D.getElementById('extensions_settings'))?.append(strip);
+  }
+
   /* ===== src/12-refs.js ===== */
   /* ---------- AI 선생님에게 함께 보여줄 토글과 월드인포 ---------- */
   // 고른 것만 토글마다 보관: {t: [토글 id], w: [{b: 월드인포 이름, u: 항목 uid}]}. 내용은 물을 때마다 새로 읽음
@@ -3413,6 +3496,7 @@ ${$('orig').value}
     D.removeEventListener('keydown', onKey, true);
     fab.remove();
     panel.remove();
+    strip?.remove();
     style.remove();
     if (P[CLEANUP] === cleanup) delete P[CLEANUP];
   };

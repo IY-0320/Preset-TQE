@@ -116,6 +116,7 @@
     D.removeEventListener('keydown', onKey, true);
     fab.remove();
     panel.remove();
+    strip?.remove();
     style.remove();
     if (P[CLEANUP] === cleanup) delete P[CLEANUP];
   };
