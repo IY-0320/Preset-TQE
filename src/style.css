@@ -197,3 +197,9 @@ mark.act[data-l]::after{background:#3c78f0}
 }
 #pdiff-askset-guide{width:100%;margin:0!important;padding:8px;font-size:12px!important;line-height:1.55;resize:vertical;min-height:120px;flex:0 0 auto}
 .pdiff-mlist summary{cursor:pointer}
+/* 함께 볼 토글·월드인포 고르기 */
+.pdiff-psearch{width:100%;font-size:13px!important;height:auto!important;margin:0!important;padding:6px}
+.pdiff-plist{display:flex;flex-direction:column;gap:4px;min-height:110px;max-height:48vh;max-height:48dvh;overflow-y:auto}
+.pdiff-item.pdiff-pick{padding:8px 10px;flex:0 0 auto;user-select:none;-webkit-user-select:none}
+.pdiff-pick>i{flex:0 0 auto;font-size:18px;width:18px;opacity:.35}
+.pdiff-pick.sel>i{opacity:1;color:var(--SmartThemeQuoteColor,#4caf50)}

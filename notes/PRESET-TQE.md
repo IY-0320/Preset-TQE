@@ -10,7 +10,8 @@
 - 마지막 커밋은 `git log -1`로 확인합니다.
 - **사용자 규칙 (꼭 지킬 것)**
   - 작업 브랜치에 올린 뒤 **`main`에도 올립니다**(사용자 요청).
-  - 확장은 실리가 `main`에서 받아 갑니다. `main`에 올려야 업데이트되고, `manifest.json`의 `version`도 올립니다.
+  - 확장은 실리가 `main`에서 받아 갑니다. `main`에 올려야 업데이트됩니다(실리는 버전 번호가 아니라 커밋을 비교합니다).
+  - **`manifest.json`의 `version`은 사용자가 시킬 때만 올립니다**(2026-12-25 사용자 요청). 그 전까지 바뀐 내용은 `CHANGELOG.md`의 '다음 버전'에 모아 둡니다.
   - 사용자는 주로 **휴대폰**(좁은 화면, 큰 테마 버튼, 터치)을 씁니다.
   - 스크립트 안의 안내 문구·알림은 **해요체**. README처럼 사용자가 다른 곳에 붙여 넣는 문서는 **합니다체**, **표 금지**(휴대폰에서 잘림).
   - 결과 화면 캡처(Playwright, 가로 420px)와 짧은 "무엇이 왜 바뀌었는지" 요약을 좋아합니다.
@@ -27,7 +28,7 @@
 ## 1. 파일
 
 - `src/NN-이름.js`, `src/style.css`: 원본. 번호 순서대로 **한 함수 안에** 합쳐지므로 import 없이 서로의 변수와 함수를 씁니다. 순서가 중요합니다(위에서 만든 것을 아래에서 씀).
-  - 01 시작·Tavern Helper 찾기, 02 보관, 03 패널 모양, 04 비교 계산, 05 테마·프리셋 읽기/쓰기, 06 작업환경·되돌리기·이력, 07 팝업·정리, 08 저장·화면 전환·파일, 09 비교 표시, 10 이벤트, 11 찾기, 12 AI 선생님, 13 끝
+  - 01 시작·Tavern Helper 찾기, 02 보관, 03 패널 모양, 04 비교 계산, 05 테마·프리셋 읽기/쓰기, 06 작업환경·되돌리기·이력, 07 팝업·정리, 08 저장·화면 전환·파일, 09 비교 표시, 10 이벤트, 11 찾기, 12 AI 선생님(`12-ask`)과 함께 볼 것 고르기(`12-refs`), 13 끝
 - `tools/build.js`: 합쳐서 두 가지를 만듭니다. **둘 다 만들어지는 파일**이라 직접 고치지 않습니다.
   - `index.js`: 확장. 화면 요소 이름이 `tqe-`로 시작합니다. `IS_EXT = true`, `P = window`.
   - `프리셋_토글_비교.json`: 예전 스크립트. `pdiff-`로 시작합니다. `P = window.parent`. 스크립트 `id`는 고정.
@@ -85,7 +86,9 @@
   - 막대 버튼은 mousedown에서 `preventDefault` → 찾기 칸 포커스가 남아서 휴대폰 키보드가 안 내려갑니다.
 - **AI 선생님** (`12-ask.js`, 기본 이름 '프롬쌤', `opt.askName`으로 바꿈. 이름은 사용자가 아직 고민 중):
   - 실리의 `ConnectionManagerRequestService.sendRequest(프로필 id, messages, 최대 토큰, {stream, signal})`를 씁니다. 채팅 연결은 바뀌지 않습니다. 결과는 함수이고, 부르면 `{text(누적), state.reasoning}`을 차례로 줍니다.
-  - 자료(편집칸, 비교 칸, 켜진 다른 토글)는 system에 매번 최신으로 넣고, 지난 대화는 `ASK_SEND`개까지 보냅니다. 답을 못 받은 질문은 보내지 않습니다.
+  - **함께 보는 것**(`12-refs.js`): 고른 토글 id와 월드인포 항목(`{b: 이름, u: uid}`)만 `pdiff:ref:<프리셋>::<프롬프트id>`에 보관하고, 내용은 `refLoad()`가 물을 때마다 새로 읽습니다. 수정 중인 토글은 초안을 보냅니다. 못 찾은 것은 빼고 알려 줍니다(고르는 창에서 확인을 누르면 정리됨). 읽지 못한 월드인포의 고른 항목은 지우지 않습니다. 서버가 답하지 않아도 Tavern Helper `getWorldbook`은 빈 목록을 주므로, 비어 있으면 실리 `loadWorldInfo`가 `null`인지로 실패를 구별합니다.
+  - 보낼 때는 누른 순간의 편집칸·대화로 앞부분(`askHead`)을 먼저 만들고, 함께 볼 것을 읽은 뒤 보냅니다. 읽는 중에도 멈출 수 있습니다.
+  - 자료(편집칸, 비교 칸, 함께 보는 것)는 system에 매번 최신으로 넣고, 지난 대화는 `ASK_SEND`개까지 보냅니다. 답을 못 받은 질문은 보내지 않습니다.
   - 안내문은 `ASK_GUIDE`(사용자가 ⚙에서 고칠 수 있음, `opt.askGuide`)와 `ASK_RULES`(고칠 수 없음, 수정본 버튼에 필요)로 나뉩니다. 고치지 않았으면 `opt.askGuide`는 빈 글이라 기본 안내문을 고치면 바로 반영됩니다. 변수 설명을 바꿀 때는 실리 코드로 확인합니다.
   - 수정본은 `<수정본>…</수정본>`으로 받습니다. 닫히지 않은 수정본은 쓸 수 없게 막습니다. 프리셋이나 편집칸에 바로 쓰지 않고 항상 비교 칸을 거칩니다.
   - 답은 `askMd`가 먼저 글자로 바꾼 뒤(esc) 꾸밉니다. 답에 든 HTML은 실행되지 않습니다.
@@ -98,5 +101,5 @@
 ## 4. 쓰는 Tavern Helper API
 
 모두 `th(이름)` / `thCall(이름, …)`로 부릅니다(`P.TavernHelper`에서 찾고, 스크립트면 전역도 봄).
-`getPresetNames`, `getLoadedPresetName`, `getPreset`(동기), `updatePresetWith`(없으면 `replacePreset`), `isPresetPlaceholderPrompt`, `toastr`. AI 선생님은 `SillyTavern.getContext()`의 `ConnectionManagerRequestService`.
+`getPresetNames`, `getLoadedPresetName`, `getPreset`(동기), `updatePresetWith`(없으면 `replacePreset`), `isPresetPlaceholderPrompt`, `toastr`. 월드인포는 읽기만: `getWorldbookNames`, `getWorldbook`, `getCharWorldbookNames('current')`, `getChatWorldbookName('current')`, `getGlobalWorldbookNames`. AI 선생님은 `SillyTavern.getContext()`의 `ConnectionManagerRequestService`.
 새 API를 쓰기 전에는 st-maker 스킬의 `references/tavern-helper.d.ts`에서 확인합니다. 추측해서 쓰지 않습니다.

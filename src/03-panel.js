@@ -157,7 +157,8 @@
         <button class="${ID}-btn menu_button" id="${ID}-asksend"></button>
       </div>
       <div class="${ID}-row">
-        <button class="${ID}-btn menu_button sm" id="${ID}-askall" title="이 프리셋에서 켜져 있는 다른 토글도 함께 보여줘요">다른 켜진 토글도 보여주기</button>
+        <button class="${ID}-btn menu_button sm" id="${ID}-asktog" title="이 프리셋의 다른 토글을 골라서 함께 보여줘요"></button>
+        <button class="${ID}-btn menu_button sm" id="${ID}-askwi" title="월드인포 항목을 골라서 함께 보여줘요"></button>
         <span class="${ID}-label" id="${ID}-askcost" style="margin:0"></span>
       </div>
     </div>`);

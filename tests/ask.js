@@ -31,7 +31,10 @@ module.exports = ({ scenario, check, openPage, browser }) => {
     await pg.click(`.pdiff-item:not(.scr):has(.pdiff-name:text("${name}"))`);
     await pg.waitForSelector('#pdiff-panel[data-view="detail"]');
   };
-  const ask = async (pg, q) => { await pg.fill('#pdiff-askq', q); await pg.click('#pdiff-asksend'); await wait(pg, 60); };
+  // The question goes out after the picked material is read, so wait for the request (or give up when none is expected).
+  const sent = (pg, n) => pg.waitForFunction((n) => (window.__req || []).length > n, n, { timeout: 700, polling: 10 }).catch(() => {});
+  const reqs = (pg) => pg.evaluate(() => (window.__req || []).length);
+  const ask = async (pg, q) => { const n = await reqs(pg); await pg.fill('#pdiff-askq', q); await pg.click('#pdiff-asksend'); await sent(pg, n); await wait(pg, 60); };
   const show = async (pg) => { await pg.click('#pdiff-askbtn'); await wait(pg, 120); };
   const start = async (pg, name = 'Main') => { await pg.open(); await item(pg, name); await show(pg); };
   const log = (pg) => pg.textContent('#pdiff-asklog');
@@ -143,7 +146,7 @@ module.exports = ({ scenario, check, openPage, browser }) => {
     await mock(pg);
     await pg.evaluate(() => { window.__inuse.prompts.push({ id: 'x9', name: 'Style', enabled: true, role: 'system', content: 'STYLE RULE' }); });
     await start(pg);
-    await pg.click('#pdiff-askall');
+    await pg.click('#pdiff-asktog'); await pg.click('[data-pall="1"]'); await pg.click('#pdiff-mfoot button:last-child');
     await ask(pg, 'Q');
     const sys = (await req(pg)).messages[0].content;
     check('enabled toggles included', sys.includes('STYLE RULE'));
@@ -339,5 +342,257 @@ module.exports = ({ scenario, check, openPage, browser }) => {
     check('stored as default', (await stored()) === '');
     await pg.click('#pdiff-askset'); await pg.fill('#pdiff-askset-guide', ''); await saveSet();
     check('empty means default', (await sys()).includes('{{getvar::이름}}'));
+  });
+
+  // ---------- picked toggles and world info ----------
+  const BOOKS = {
+    Empty: [],
+    Lore: [
+      { uid: 0, name: 'Castle', enabled: true, strategy: { type: 'constant', keys: [], keys_secondary: { logic: 'and_any', keys: [] } }, position: { type: 'before_character_definition', role: 'system', depth: 4, order: 1 }, content: 'CASTLE TEXT', probability: 100 },
+      { uid: 3, name: '', enabled: false, strategy: { type: 'selective', keys: ['dragon', 'wyrm'], keys_secondary: { logic: 'not_any', keys: ['egg'] } }, position: { type: 'at_depth', role: 'user', depth: 2, order: 1 }, content: 'DRAGON TEXT', probability: 40 },
+    ],
+    'My "Book" <b>': [{ uid: 0, name: '<img src=x onerror="window.__xss=1">', enabled: true, strategy: { type: 'vectorized', keys: [] }, position: { type: 'outlet' }, content: 'OTHER BOOK', probability: 100 }],
+  };
+  const world = (pg, live = []) => pg.evaluate(([books, live]) => {
+    window.__books = books;
+    window.TavernHelper = Object.assign(window.TavernHelper || {}, {
+      getWorldbookNames: () => Object.keys(window.__books),
+      getWorldbook: async (n) => {
+        if (window.__slow) await new Promise((ok) => setTimeout(ok, window.__slow));
+        if (!window.__books[n] || window.__badbook === n) throw new Error('no book');
+        return JSON.parse(JSON.stringify(window.__books[n]));
+      },
+      getCharWorldbookNames: () => { throw new Error('no character'); },
+      getChatWorldbookName: () => null,
+      getGlobalWorldbookNames: () => live,
+    });
+  }, [BOOKS, live]);
+  const ok = async (pg) => { await pg.click('#pdiff-mfoot button:last-child'); await wait(pg, 120); };
+  const pick = (pg, name) => pg.click(`.pdiff-pick:has(.pdiff-name:has-text("${name}"))`);
+  const sys = async (pg, q = 'Q') => { await ask(pg, q); const s = (await req(pg)).messages[0].content; await feed(pg, { t: 'a' }, { end: 1 }); return s; };
+  const more = (pg) => pg.evaluate(() => { window.__inuse.prompts.splice(1, 0, { id: 'x9', name: 'Style', enabled: true, role: 'user', content: 'STYLE RULE' }, { id: 'x8', name: 'Tone', enabled: true, role: 'system', content: 'TONE RULE' }); });
+
+  scenario(browser, 'refs: pick some toggles', async (pg) => {
+    await mock(pg); await more(pg); await start(pg);
+    check('nothing extra at first', !(await sys(pg)).includes('RULE') && (await pg.textContent('#pdiff-asktog')) === '함께 볼 토글');
+    const cost = await pg.textContent('#pdiff-askcost');
+    await pg.click('#pdiff-asktog');
+    await pg.waitForSelector('.pdiff-pick');
+    const names = await pg.locator('.pdiff-pick .pdiff-name').allTextContents();
+    check('no current toggle, no markers', names.join() === 'Style,Tone,Code,Unused', names);
+    check('badges', (await pg.textContent('.pdiff-pick:nth-child(3)')).includes('꺼짐') && (await pg.textContent('.pdiff-pick:nth-child(4)')).includes('미사용'));
+    await pick(pg, 'Code'); await pick(pg, 'Style');
+    check('count shown', (await pg.textContent('#pdiff-mbody .pdiff-row')).includes('2개 고름'));
+    await ok(pg);
+    check('count on the button', (await pg.textContent('#pdiff-asktog')) === '함께 볼 토글 2');
+    check('cost goes up', (await pg.textContent('#pdiff-askcost')) !== cost);
+    let s = await sys(pg);
+    check('only the picked ones', s.includes('STYLE RULE') && s.includes('return 1') && !s.includes('TONE RULE'));
+    check('role and state told, preset order', s.includes('### Style (user · 켜짐)') && s.includes('### Code (system · 꺼짐)') && s.indexOf('### Style') < s.indexOf('### Code'));
+    await pg.click('#pdiff-asktog'); await pick(pg, 'Tone'); await pg.click('#pdiff-mfoot button:first-child');
+    check('cancel changes nothing', !(await sys(pg)).includes('TONE RULE'));
+    await pg.click('#pdiff-askback'); await pg.click('#pdiff-back'); await item(pg, 'Tone'); await show(pg);
+    check('picked per toggle', (await pg.textContent('#pdiff-asktog')) === '함께 볼 토글');
+    await pg.reload(); await pg.install(); await mock(pg); await more(pg); await start(pg);
+    check('kept after a reload', (await pg.textContent('#pdiff-asktog')) === '함께 볼 토글 2');
+    await pg.click('#pdiff-asktog'); await pg.click('[data-pall=""]'); await ok(pg);
+    s = await sys(pg);
+    check('all removed', !s.includes('STYLE RULE') && !s.includes('함께_보는_토글 설명'));
+  });
+
+  scenario(browser, 'refs: search and pick all', async (pg) => {
+    await mock(pg); await more(pg); await start(pg);
+    await pg.click('#pdiff-asktog');
+    await pg.click('[data-pall="1"]');
+    check('all enabled ones', (await pg.locator('.pdiff-pick.sel').count()) === 2);
+    await pg.fill('.pdiff-psearch', 'tone  rule'); await wait(pg, 220);
+    check('searches contents', (await pg.locator('.pdiff-pick').allTextContents()).join() === 'Tone');
+    await pg.click('[data-pall=""]');
+    await pg.fill('.pdiff-psearch', ''); await wait(pg, 220);
+    check('only the found one is removed', (await pg.locator('.pdiff-pick.sel').allTextContents()).join() === 'Style');
+    await pg.focus('.pdiff-pick:nth-child(2)'); await pg.keyboard.press('Space');
+    check('keyboard works', (await pg.getAttribute('.pdiff-pick:nth-child(2)', 'aria-checked')) === 'true');
+  });
+
+  scenario(browser, 'refs: unsaved text of a picked toggle, deleted toggle', async (pg) => {
+    await mock(pg); await more(pg); await pg.open(); await item(pg, 'Style');
+    await pg.fill('#pdiff-orig', 'STYLE DRAFT'); await pg.click('#pdiff-back');
+    await item(pg, 'Main'); await show(pg);
+    await pg.click('#pdiff-asktog');
+    check('says the draft is sent', (await pg.textContent('.pdiff-pick:nth-child(1)')).includes('저장하지 않은 내용'));
+    await pick(pg, 'Style'); await pick(pg, 'Tone'); await ok(pg);
+    let s = await sys(pg);
+    check('draft is sent', s.includes('STYLE DRAFT') && !s.includes('STYLE RULE') && s.includes('아직 저장 전'));
+    await pg.evaluate(() => { window.__inuse.prompts = window.__inuse.prompts.filter((p) => p.id !== 'x8'); });
+    await pg.click('#pdiff-askback'); await pg.click('#pdiff-close2'); await pg.open(); await wait(pg, 150); await show(pg);
+    check('missing one is told', (await pg.textContent('#pdiff-askcost')).includes('찾을 수 없는 1개'), await pg.textContent('#pdiff-askcost'));
+    s = await sys(pg);
+    check('sent without it', s.includes('STYLE DRAFT') && !s.includes('TONE') && (await toasts(pg)).includes('1개는 찾지 못해서'));
+    await pg.click('#pdiff-asktog'); await ok(pg);
+    check('confirming drops it', !(await pg.textContent('#pdiff-askcost')).includes('찾을 수 없는'));
+  });
+
+  scenario(browser, 'refs: world info', async (pg) => {
+    await mock(pg); await world(pg, ['Lore']); await start(pg);
+    await pg.click('#pdiff-askwi'); await wait(pg, 100);
+    check('book in use comes first', (await pg.inputValue('#pdiff-mbody select')) === 'Lore' && (await pg.getAttribute('#pdiff-mbody optgroup', 'label')).includes('지금 채팅'));
+    check('keywords stand in for a missing name', (await pg.textContent('.pdiff-pick:nth-child(2)')).startsWith('dragon, wyrm') && (await pg.textContent('.pdiff-pick:nth-child(2)')).includes('꺼짐'));
+    await pick(pg, 'Castle'); await pick(pg, 'dragon');
+    await pg.selectOption('#pdiff-mbody select', 'My "Book" <b>'); await wait(pg, 100);
+    check('name is only text', (await pg.locator('#pdiff-mbody img').count()) === 0);
+    await pg.click('.pdiff-pick');
+    check('picks in other books stay', (await pg.textContent('#pdiff-mbody .pdiff-row')).includes('3개 고름') && (await pg.textContent('#pdiff-mbody option[value="Lore"]')).includes('2개 고름'));
+    await pg.selectOption('#pdiff-mbody select', 'Empty'); await wait(pg, 100);
+    check('empty book', (await pg.textContent('.pdiff-plist')).includes('항목이 없어요'));
+    await ok(pg);
+    check('count on the button', (await pg.textContent('#pdiff-askwi')) === '함께 볼 월드인포 3');
+    let s = await sys(pg);
+    check('entries sent', ['CASTLE TEXT', 'DRAGON TEXT', 'OTHER BOOK', '### Lore / Castle (켜짐 · 항상 들어감 · 위치: 캐릭터 설명 앞)',
+      '키워드: dragon, wyrm · 보조 키워드(모두 안 나오면): egg · 위치: 채팅 깊이 2 (user) · 확률 40%'].every((x) => s.includes(x)), s.slice(-900));
+    await pg.evaluate(() => { window.__books.Lore[0].content = 'CASTLE NEW'; });
+    check('always the latest text', (await sys(pg)).includes('CASTLE NEW'));
+    await pg.evaluate(() => { delete window.__books['My "Book" <b>']; window.__books.Lore.pop(); });
+    s = await sys(pg);
+    check('missing book and entry are left out and told', s.includes('CASTLE NEW') && !s.includes('OTHER BOOK') && !s.includes('DRAGON') && (await toasts(pg)).includes('2개는 찾지 못해서'));
+    await pg.click('#pdiff-askwi'); await wait(pg, 100); await ok(pg);
+    check('cleaned on confirm', (await pg.textContent('#pdiff-askwi')) === '함께 볼 월드인포 1');
+    await pg.click('#pdiff-asktog'); await pick(pg, 'Code'); await ok(pg);
+    s = await sys(pg);
+    check('both kinds together', s.includes('CASTLE NEW') && s.includes('return 1'));
+    check('no script ran', !(await pg.evaluate(() => window.__xss)));
+  });
+
+  scenario(browser, 'refs: world info trouble', async (pg) => {
+    await mock(pg); await start(pg);
+    await pg.click('#pdiff-askwi'); await wait(pg, 60);
+    check('says what is needed', (await toasts(pg)).includes('Tavern Helper') && !(await pg.isVisible('#pdiff-modal')));
+    await world(pg);
+    await pg.click('#pdiff-askwi'); await wait(pg, 100);
+    await pg.selectOption('#pdiff-mbody select', 'Lore'); await wait(pg, 100); await pick(pg, 'Castle'); await ok(pg);
+    await pg.evaluate(() => { window.__badbook = 'Lore'; });
+    await pg.click('#pdiff-askwi'); await wait(pg, 100);
+    check('read failure shown', (await pg.textContent('.pdiff-plist')).includes('읽지 못했어요'));
+    await ok(pg);
+    await pg.evaluate(() => { window.__badbook = ''; });
+    check('a read failure does not lose the pick', (await sys(pg)).includes('CASTLE TEXT'));
+    // stop while the material is still being read; leave while it is being read
+    await pg.evaluate(() => { window.__slow = 600; });
+    const n = await reqs(pg);
+    await pg.fill('#pdiff-askq', 'slow'); await pg.click('#pdiff-asksend'); await wait(pg, 60);
+    await pg.click('#pdiff-asksend'); await wait(pg, 100);
+    check('can stop while reading', !(await live(pg)) && (await log(pg)).includes('멈췄어요'));
+    await wait(pg, 700);
+    check('nothing was sent', (await reqs(pg)) === n);
+    await pg.fill('#pdiff-askq', 'slow 2'); await pg.click('#pdiff-asksend'); await wait(pg, 60);
+    await pg.click('#pdiff-askback'); await pg.click('#pdiff-back'); await item(pg, 'Code'); await wait(pg, 800);
+    const s = (await req(pg)).messages[0].content;
+    check('sends what was asked about', s.includes('토글 이름: Main') && s.includes('Hello world') && s.includes('CASTLE TEXT') && (await reqs(pg)) === n + 1);
+  });
+
+  scenario(browser, 'refs: free compare has world info only, cleanup', async (pg) => {
+    await mock(pg); await world(pg, ['Lore']); await pg.scratch(); await pg.fill('#pdiff-orig', 'my text'); await show(pg);
+    check('no toggle button', !(await pg.isVisible('#pdiff-asktog')) && await pg.isVisible('#pdiff-askwi'));
+    await pg.click('#pdiff-askwi'); await wait(pg, 100); await pick(pg, 'Castle'); await ok(pg);
+    check('sent', (await sys(pg)).includes('CASTLE TEXT'));
+    await pg.click('#pdiff-askback'); await pg.click('#pdiff-back'); await pg.click('#pdiff-clean'); await wait(pg, 200);
+    check('history count is not mixed up', (await pg.textContent('#pdiff-mbody')).includes('저장 이력 토글 0개'));
+    await pg.click('#pdiff-mbody .pdiff-item:last-child'); await pg.click('#pdiff-mfoot button:last-child'); await wait(pg, 200);
+    await pg.keyboard.press('Escape'); await pg.click('.pdiff-item.scr'); await wait(pg, 100); await show(pg);
+    check('picks are wiped too', (await pg.textContent('#pdiff-askwi')) === '함께 볼 월드인포');
+  });
+
+  scenario(browser, 'refs: old guide text is updated', async (pg) => {
+    await pg.evaluate(() => localStorage.setItem('pdiff:opt', JSON.stringify({ askGuide: "MINE '다른 켜진 토글도 보여주기'를 켜고 다시 물어보라고", askAll: true })));
+    await pg.reload(); await pg.install(); await mock(pg); await start(pg);
+    const s = await sys(pg);
+    check('old button name replaced', s.includes("MINE 아래쪽 '함께 볼 토글'에서 그 토글을 골라 다시") && !s.includes('다른 켜진 토글도'));
+  });
+
+  // ---------- problems found in review ----------
+  scenario(browser, 'refs: unanswered world info read keeps the picks', async (pg) => {
+    await mock(pg); await world(pg, ['Lore']); await start(pg);
+    await pg.click('#pdiff-askwi'); await wait(pg, 100); await pick(pg, 'Castle'); await ok(pg);
+    // Tavern Helper gives [] and SillyTavern gives null when the server does not answer
+    const answer2 = (v) => pg.evaluate((v) => {
+      const get = window.SillyTavern.getContext(); get.loadWorldInfo = async () => v; window.SillyTavern.getContext = () => get;
+      window.__keep = window.__keep || window.__books.Lore; window.__books.Lore = [];
+    }, v);
+    await answer2(null);
+    await pg.click('#pdiff-askwi'); await wait(pg, 100);
+    check('told it could not be read', (await pg.textContent('.pdiff-plist')).includes('읽지 못했어요'));
+    await ok(pg);
+    await pg.evaluate(() => { window.__books.Lore = window.__keep; });
+    check('pick is still there', (await sys(pg)).includes('CASTLE TEXT'));
+    await answer2({ entries: {} });
+    await pg.click('#pdiff-askwi'); await wait(pg, 100); await ok(pg);
+    check('really emptied book is cleaned', (await pg.textContent('#pdiff-askwi')) === '함께 볼 월드인포');
+  });
+
+  scenario(browser, 'refs: how entries are described', async (pg) => {
+    await mock(pg); await world(pg, ['Lore']);
+    await pg.evaluate(() => { Object.assign(window.__books.Lore[1], { name: 'Dragon' }); window.__books.Lore[1].strategy.type = 'vectorized'; });
+    await start(pg);
+    await pg.click('#pdiff-askwi'); await wait(pg, 100); await pick(pg, 'Dragon'); await ok(pg);
+    const s = await sys(pg);
+    check('vector entries keep their keywords', s.includes('### Lore / Dragon (꺼짐 · 키워드: dragon, wyrm (벡터 검색으로도 들어갈 수 있음) · 보조 키워드(모두 안 나오면): egg'));
+    check('other entries can trigger keywords too', s.includes('함께 들어간 다른 항목의 글에'));
+  });
+
+  scenario(browser, 'refs: draft in the picker, scroll, steady rows', async (pg) => {
+    await mock(pg); await more(pg);
+    await pg.evaluate(() => { for (let i = 0; i < 60; i++) window.__inuse.prompts.push({ id: `n${i}`, name: `Many ${i}`, enabled: false, role: 'system', content: `text ${i}` }); });
+    await pg.setViewportSize({ width: 360, height: 640 });
+    await pg.open(); await item(pg, 'Style'); await pg.fill('#pdiff-orig', 'zebra word '.repeat(1000)); await pg.click('#pdiff-back');
+    await item(pg, 'Main'); await show(pg);
+    await pg.click('#pdiff-asktog'); await pg.waitForSelector('.pdiff-pick');
+    const top = () => pg.evaluate(() => document.querySelector('.pdiff-plist').getBoundingClientRect().top);
+    const t0 = await top();
+    await pick(pg, 'Style');
+    check('list does not jump on the first pick', (await top()) === t0);
+    check('counts the draft', /약 [23],\d{3}토큰/.test(await pg.textContent('#pdiff-mbody .pdiff-row')), await pg.textContent('#pdiff-mbody .pdiff-row'));
+    await pg.evaluate(() => { document.querySelector('.pdiff-plist').scrollTop = 1500; });
+    await pg.fill('.pdiff-psearch', 'many'); await wait(pg, 220);
+    check('search starts at the top', (await pg.evaluate(() => document.querySelector('.pdiff-plist').scrollTop)) === 0);
+    await pg.fill('.pdiff-psearch', 'zebra'); await wait(pg, 220);
+    check('finds words in the draft', (await pg.locator('.pdiff-pick').count()) === 1);
+  });
+
+  scenario(browser, 'refs: slow reads', async (pg) => {
+    await mock(pg); await world(pg, ['Lore']); await more(pg);
+    await pg.evaluate(() => { window.__books.Big = [{ uid: 0, name: 'Huge', enabled: true, strategy: { type: 'constant', keys: [] }, position: { type: 'outlet' }, content: 'word '.repeat(4000), probability: 100 }]; });
+    await start(pg);
+    await pg.click('#pdiff-askwi'); await wait(pg, 100); await pick(pg, 'Castle');
+    await pg.selectOption('#pdiff-mbody select', 'Big'); await wait(pg, 100); await pick(pg, 'Huge'); await ok(pg);
+    await pg.click('#pdiff-askback');
+    // the first read is slow, later ones are quick
+    await pg.evaluate(() => {
+      const get = window.TavernHelper.getWorldbook; let n = 0;
+      window.TavernHelper.getWorldbook = async (b) => { if (++n <= 2) await new Promise((r) => setTimeout(r, 700)); return get(b); };
+    });
+    await show(pg);
+    await pg.click('#pdiff-asktog'); await pick(pg, 'Tone'); await ok(pg);
+    check('new count', (await pg.textContent('#pdiff-asktog')) === '함께 볼 토글 1');
+    await wait(pg, 900);
+    check('late first read does not undo it', (await pg.textContent('#pdiff-asktog')) === '함께 볼 토글 1');
+    await pg.evaluate(() => { const get = window.TavernHelper.getWorldbook; window.TavernHelper.getWorldbook = async (b) => { if (b === 'Big') await new Promise((r) => setTimeout(r, 400)); return get(b); }; });
+    await pg.click('#pdiff-askwi'); await wait(pg, 700);
+    check('tokens of the slower book are added', /약 5,\d{3}토큰/.test(await pg.textContent('#pdiff-mbody .pdiff-row')), await pg.textContent('#pdiff-mbody .pdiff-row'));
+  });
+
+  scenario(browser, 'refs: draft from another tab, unreadable picks', async (pg) => {
+    await mock(pg); await more(pg); await start(pg);
+    await pg.click('#pdiff-asktog'); await pick(pg, 'Style'); await ok(pg);
+    const two = await openPage(browser, { ctx: pg.ctx });
+    await more(two); await two.open(); await item(two, 'Style'); await two.fill('#pdiff-orig', 'TAB2 DRAFT'); await two.click('#pdiff-back'); await wait(two, 150);
+    check('draft typed in another tab is sent', (await sys(pg)).includes('TAB2 DRAFT'));
+    await two.close();
+    await pg.reload(); await pg.install(); await mock(pg); await more(pg);
+    await pg.evaluate(() => {
+      const get = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function (k) { if (String(k).startsWith('pdiff:ref:')) throw new Error('broken'); return get.call(this, k); };
+    });
+    await start(pg);
+    const s = await sys(pg);
+    check('told when the picks cannot be read', !s.includes('TAB2') && (await toasts(pg)).includes('고른 것을 읽지 못해서'));
   });
 };
